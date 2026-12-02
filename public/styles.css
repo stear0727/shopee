@@ -449,3 +449,4 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .trend-chip.sens{opacity:.75;border-style:dashed}
 .trend-sens summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
 .trend-heat{margin-left:6px;font-size:.75rem;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums}
+.raw pre{white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px}

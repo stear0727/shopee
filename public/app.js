@@ -462,6 +462,11 @@ function renderAnalyze(j, p) {
     <h3>A/B 測試建議</h3>${L(o.tests)}<h3>合規提醒</h3>${L(o.compliance)}`;
     const ls = (a) => (Array.isArray(a) ? a.map(aiTxt).filter(Boolean).map((x) => `- ${x}`).join('\n') : '');
     t = `【${p.name}】${aiTxt(o.verdict)}\n\n${tp ? `趨勢話題文案（${aiTxt(tp.topic) || ''}）\n${tp.post}\n\n` : ''}${fp ? `節慶活動文案（${fp.festival || ''}）\n${fp.post}\n\n` : ''}${posts.length ? `短貼文\n${posts.map((x, n) => `${n + 1}. ${x}`).join('\n\n')}\n\n` : ''}${long ? `心得長文\n${long}\n\n` : ''}${tags ? `Hashtag\n${tags}\n\n` : ''}${aff ? `分潤連結\n${aff}\n\n` : ''}${brU ? `橋接網址\n${bridgeShareUrl(p)}\n\n` : ''}吸睛第一句\n${ls(o.headlines || o.hooks)}\n\n${car.length ? `IG 輪播\n${car.map((s, n) => `${s?.slide || `第 ${n + 1} 張`}｜${s?.title || ''}｜${s?.text || ''}`).join('\n')}\n\n` : ''}實拍照片建議\n${ls(o.imageIdeas)}\n\nCTA：${aiTxt(o.cta)}\n${aiTxt(o.bestTime) ? `發文時段：${aiTxt(o.bestTime)}\n` : ''}\n合規提醒\n${ls(o.compliance)}\n\nSub_id：${sub}`;
+  } else if (/^\s*(```(json)?\s*)?\{/.test(String(j.text || ''))) {
+    // AI 回傳的 JSON 結構壞掉（備援模型偶爾發生）：不顯示整段原始資料，請使用者重新產生
+    h = `<div class="card err"><b>AI 回傳的格式有誤，沒辦法整理成文案。</b><p>請按「重新產生」再試一次（通常第二次就正常）。</p></div>${affH}
+      <details class="raw"><summary class="muted sm">查看 AI 原始回應</summary><pre class="sm">${esc(String(j.text || '').slice(0, 6000))}</pre></details>`;
+    t = '';
   } else { h = `<div class="md">${md(j.text)}</div>${affH}`; t = j.text + (aff ? `\n\n分潤連結：${aff}` : '') + `\n\nSub_id：${sub}`; }
   h += `<h3>建議 Sub_id</h3><p><code>${esc(sub)}</code> <span class="hint">（平台_日期_商品代碼，貼到自定義連結的 Sub_id 欄）</span></p>`;
   return outCard('analyze', h, j, t);
@@ -476,7 +481,7 @@ function applyCopy(i, j, want, fest) {
   i.aiText = String(outText.analyze || '').slice(0, 8000);
   i.aiData = { json: j.json || looseJSON(j.text), text: String(j.text || '').slice(0, 12000), model: j.model };
   i.aiAt = new Date().toISOString(); i.aiFest = want ? fest.slice(0, 200) : ''; i.aiTrend = trendVal();
-  if (i.status === 'todo') setStatus(i, 'copy');
+  if (i.status === 'todo' && i.aiData.json) setStatus(i, 'copy');   // AI 格式壞掉時不算已產文案
   return html;
 }
 /* ========== M7 候選清單 ========== */

@@ -193,7 +193,7 @@ export default async (req) => {
     : pr.fast && /^gemini-2\.5-flash/.test(m) ? { ...reqBody, generationConfig: { ...reqBody.generationConfig, thinkingConfig: { thinkingBudget: 0 } } }
     : reqBody);
   const deadline = Date.now() + (Number(process.env.AI_TIMEOUT_MS) || 25000);
-  let last = null;
+  let last = null, bad = null, redo = false;
   const list = pr.models ? [...new Set(pr.models.map((m) => (m || '').trim()).filter(Boolean))] : models();
   for (let k = 0; k < list.length; k++) {
     const m = list[k];
@@ -223,7 +223,13 @@ export default async (req) => {
       let parsed = null;
       if (pr.json || pr.extract) {
         // 搜尋接地時無法強制 JSON 模式，所以從文字中擷取第一個 {...} 區塊
-        parsed = looseJSON(text);   // 解析失敗時前端退回顯示原文
+        parsed = looseJSON(text);
+        // JSON 結構壞掉：時間夠就同一個模型重來一次，再不行換下一個模型；都失敗才回傳原文
+        if (pr.json && !parsed) {
+          bad = { m, text };
+          if (deadline - Date.now() > 6000) { if (!redo) { redo = true; k--; } continue; }
+          return json(200, { ok: true, task, model: m, text, json: null, sources: [] });
+        }
       }
       const seen = new Set();
       const sources = (c.groundingMetadata?.groundingChunks || []).map((g) => g.web)
@@ -250,6 +256,7 @@ export default async (req) => {
     if (r.status >= 500) { last = { status: 502, msg: `Gemini 錯誤：${msg}` }; continue; }
     return json(502, { ok: false, error: `Gemini 錯誤：${msg}` });
   }
+  if (bad) return json(200, { ok: true, task, model: bad.m, text: bad.text, json: null, sources: [] });   // 只拿到格式壞掉的回應：交給前端提示重新產生
   return json(last?.status || 504, { ok: false, error: last?.msg || 'AI 回應逾時，請稍後重試', ...(last?.retry ? { retryAfter: last.retry } : {}) });
 };
 
