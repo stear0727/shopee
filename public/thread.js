@@ -1,13 +1,15 @@
 'use strict';
-/* ========== 串文發布：分潤連結＋圖片 → 第一則貼文、要發的圖片、橋接頁連結、第二則串文 ==========
+/* ========== 串文發布：分潤連結＋圖片 → 第一則貼文、要發的圖片（可多張、加重點文字）、橋接頁連結、第二則串文 ==========
  * 串文架構固定（模板 A 活動／優惠券預告、模板 C 收藏清單），由 /api/ai 的 thread_post 產生；
  * AI 在第二則留 {{BRIDGE_URL}}，這裡換成橋接網址，最後一行固定為「本篇含蝦皮／酷澎分潤連結」。
+ * 每張要發的圖片由 AI 給重點標註文字與位置，這裡畫上去；文字可改、可拖曳移動、可新增刪除。
  * 用到 app.js 的共用函式（$、esc、ai、bridgeApi、drawBridge、items、save 等）。
  * 產生後會在「發布清單」建立（或沿用同一個分潤連結的）商品，橋接頁存在該商品上，之後可在卡片上「編輯預覽圖」。
  */
 const TH_MAX = 4;
-const th = { imgs: [], for: '' };   // imgs：[{ name, ai, br, post }]：給 AI（長邊 1024）、橋接預覽圖（1200）、要發的圖（2048）
+const th = { imgs: [], for: '', drag: null };   // imgs：[{ name, ai, br, post, hit }]：給 AI（長邊 1024）、橋接預覽圖（1200）、要發的圖（2048）
 const TOKEN = '{{BRIDGE_URL}}';
+const TH_COLORS = { red: ['#e11d48', '#ffffff', '紅底白字'], yellow: ['#facc15', '#111111', '黃底黑字'], white: ['#ffffff', '#e11d48', '白底紅字'], black: ['#111111', '#fde047', '黑底黃字'] };
 
 function thCanvas(im, max) {
   const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.min(1, max / Math.max(iw, ih)), cv = document.createElement('canvas');
@@ -18,15 +20,156 @@ function thCanvas(im, max) {
 const thItem = () => items.find((x) => x.id === store.get('thLast', ''));
 const thMall = (i) => (mallOf(i?.aff) === 'coupang' ? '酷澎' : '蝦皮');
 const thDisc = (i) => `本篇含${thMall(i)}分潤連結`;
+const thHas = (i) => th.for === i?.id && th.imgs.length > 0;   // 這次開啟頁面時選的圖片還在記憶體裡
 // 第二則：把 {{BRIDGE_URL}} 換成橋接網址（AI 漏掉就放在揭露句前），最後一行固定為揭露句
 function thPost2(i) {
   const url = bridgeShareUrl(i) || '（橋接頁尚未建立）', disc = thDisc(i);
-  let lines = String(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
+  const lines = String(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.some((x) => x.includes(TOKEN))) lines.push(TOKEN);
   return [...lines.map((x) => x.split(TOKEN).join(url)), disc].join('\n');
 }
+// 要發的圖片（依順序）；不用的放最後
+const thPics = (i) => (i.thread?.pics || []).slice().sort((a, b) => (b.use - a.use) || (a.order - b.order));
 
+/* ---------- 畫標註文字 ---------- */
+// 領券步驟：o.n＝步驟編號、o.tg＝要點的按鈕位置（框起來並標上編號），文字前面加圈號
+const CIRC = ['', '①', '②', '③', '④', '⑤'];
+const thTxt = (o) => (o.n ? `${CIRC[o.n] || o.n} ${o.t}` : o.t);
+// 標註文字的外框位置與字級（畫圖與自動避開原本文字共用）
+function thRect(x, W, H, o) {
+  const [y0, x0, y1, x1] = o.box.map((v) => Math.min(1000, Math.max(0, v)) / 1000);
+  const bw = Math.max(0.05, x1 - x0) * W, bh = Math.max(0.03, y1 - y0) * H, cx = (x0 + x1) / 2 * W, cy = (y0 + y1) / 2 * H;
+  let fs = Math.min(Math.max(bh * 0.62, W * 0.058), W * 0.1);
+  const font = (n) => `900 ${n}px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif`;
+  x.font = font(fs); let tw = x.measureText(thTxt(o)).width;
+  const maxW = Math.min(W * 0.92, Math.max(bw, W * 0.45));
+  if (tw + fs * 0.9 > maxW) { fs *= maxW / (tw + fs * 0.9); x.font = font(fs); tw = x.measureText(thTxt(o)).width; }
+  const pad = fs * 0.45, rw = tw + pad * 2, rh = fs * 1.45;
+  const rx = Math.min(Math.max(cx - rw / 2, 4), W - rw - 4), ry = Math.min(Math.max(cy - rh / 2, 4), H - rh - 4);
+  return { rx, ry, rw, rh, fs };
+}
+function thLabel(x, W, H, o) {
+  const { rx, ry, rw, rh, fs } = thRect(x, W, H, o);
+  const [bg, fg] = TH_COLORS[o.c] || TH_COLORS.red;
+  x.save();
+  x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = fs * 0.35; x.shadowOffsetY = fs * 0.08;
+  x.fillStyle = bg; x.beginPath(); x.roundRect(rx, ry, rw, rh, rh * 0.28); x.fill();
+  x.shadowColor = 'transparent';
+  x.lineWidth = Math.max(2, fs * 0.07); x.strokeStyle = o.c === 'white' ? '#e11d48' : '#ffffff'; x.stroke();
+  x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(thTxt(o), rx + rw / 2, ry + rh / 2 + fs * 0.04);
+  x.restore();
+  return { x: rx, y: ry, w: rw, h: rh };
+}
+// 把第 k 張（原始上傳順序）畫到 canvas：原圖＋標註文字
+// 把要點的按鈕框起來，左上角放步驟編號
+function thTarget(x, W, H, o) {
+  const [y0, x0, y1, x1] = o.tg.map((v) => Math.min(1000, Math.max(0, v)) / 1000), col = o.c === 'white' || o.c === 'yellow' ? '#e11d48' : (TH_COLORS[o.c] || TH_COLORS.red)[0];
+  const pad = W * 0.008, rx = x0 * W - pad, ry = y0 * H - pad, rw = (x1 - x0) * W + pad * 2, rh = (y1 - y0) * H + pad * 2, lw = Math.max(3, W * 0.007);
+  x.save();
+  x.beginPath(); x.roundRect(rx, ry, rw, rh, Math.min(rw, rh) * 0.2);
+  x.lineWidth = lw + Math.max(2, W * 0.004); x.strokeStyle = '#ffffff'; x.stroke();
+  x.lineWidth = lw; x.strokeStyle = col; x.stroke();
+  const r = Math.max(16, W * 0.045), cx = Math.min(Math.max(rx, r + 2), W - r - 2), cy = Math.min(Math.max(ry, r + 2), H - r - 2);
+  x.shadowColor = 'rgba(0,0,0,.3)'; x.shadowBlur = r * 0.4;
+  x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = col; x.fill();
+  x.shadowColor = 'transparent'; x.lineWidth = Math.max(2, r * 0.12); x.strokeStyle = '#fff'; x.stroke();
+  x.fillStyle = '#fff'; x.font = `900 ${r * 1.25}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(o.n), cx, cy + r * 0.06);
+  x.restore();
+}
+// 從步驟文字畫箭頭指到按鈕（文字離按鈕遠也看得出是哪一個）
+function thArrow(x, W, H, o) {
+  const r = thRect(x, W, H, o), [y0, x0, y1, x1] = o.tg.map((v) => v / 1000);
+  const t = { x: x0 * W, y: y0 * H, w: (x1 - x0) * W, h: (y1 - y0) * H }, gap = W * 0.012;
+  const lc = { x: r.rx + r.rw / 2, y: r.ry + r.rh / 2 }, tc = { x: t.x + t.w / 2, y: t.y + t.h / 2 };
+  // 線段與矩形邊緣的交點（從中心往外）
+  const edge = (c, w, h, to) => { const dx = to.x - c.x, dy = to.y - c.y, s = Math.min(Math.abs(dx) > 1e-6 ? (w / 2) / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? (h / 2) / Math.abs(dy) : 1e9); return { x: c.x + dx * s, y: c.y + dy * s }; };
+  const a = edge(lc, r.rw + gap * 2, r.rh + gap * 2, tc), b = edge(tc, t.w + gap * 2, t.h + gap * 2, lc);
+  const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < W * 0.02 || (a.x - lc.x) * (b.x - lc.x) + (a.y - lc.y) * (b.y - lc.y) < 0) return;
+  const col = o.c === 'white' || o.c === 'yellow' ? '#e11d48' : (TH_COLORS[o.c] || TH_COLORS.red)[0], lw = Math.max(3, W * 0.007), hd = Math.max(10, W * 0.025), ang = Math.atan2(b.y - a.y, b.x - a.x);
+  const path = () => { x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x - Math.cos(ang) * hd * 0.6, b.y - Math.sin(ang) * hd * 0.6); };
+  const head = () => { x.beginPath(); x.moveTo(b.x, b.y); x.lineTo(b.x - Math.cos(ang - 0.5) * hd, b.y - Math.sin(ang - 0.5) * hd); x.lineTo(b.x - Math.cos(ang + 0.5) * hd, b.y - Math.sin(ang + 0.5) * hd); x.closePath(); };
+  x.save(); x.lineCap = 'round'; x.lineJoin = 'round';
+  path(); x.lineWidth = lw + 4; x.strokeStyle = '#fff'; x.stroke(); head(); x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke();
+  path(); x.lineWidth = lw; x.strokeStyle = col; x.stroke(); head(); x.fillStyle = col; x.fill();
+  x.restore();
+}
+// AI 給的按鈕位置常有偏差：在附近找顏色鮮豔的一塊（按鈕通常是彩色實心），把框對齊到它
+function thSnap(k, tg) {
+  const src = th.imgs[k]?.post; if (!src) return tg;
+  const W = src.width, H = src.height, gw = 300, gh = Math.max(1, Math.round(300 * H / W));
+  const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, gw, gh);
+  const d = g.getImageData(0, 0, gw, gh).data;
+  const [y0, x0, y1, x1] = tg.map((v) => v / 1000), bw = (x1 - x0) * gw, bh = (y1 - y0) * gh;
+  const ex = { x0: Math.max(0, Math.floor(x0 * gw - bw * 0.6)), x1: Math.min(gw - 1, Math.ceil(x1 * gw + bw * 0.6)), y0: Math.max(0, Math.floor(y0 * gh - bh * 0.8)), y1: Math.min(gh - 1, Math.ceil(y1 * gh + bh * 0.8)) };
+  const vivid = (i) => { const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); return mx > 90 && (mx - mn) / mx > 0.45; };
+  const seen = new Uint8Array(gw * gh), cxp = (x0 + x1) / 2 * gw, cyp = (y0 + y1) / 2 * gh;
+  let best = null;
+  for (let y = ex.y0; y <= ex.y1; y++) for (let x = ex.x0; x <= ex.x1; x++) {
+    const i0 = y * gw + x; if (seen[i0] || !vivid(i0)) continue;
+    const q = [i0]; seen[i0] = 1; let n = 0, a = { x0: x, x1: x, y0: y, y1: y };
+    while (q.length) {
+      const i = q.pop(), px = i % gw, py = (i - px) / gw; n++;
+      a.x0 = Math.min(a.x0, px); a.x1 = Math.max(a.x1, px); a.y0 = Math.min(a.y0, py); a.y1 = Math.max(a.y1, py);
+      for (const j of [i - 1, i + 1, i - gw, i + gw]) { const jx = j % gw, jy = (j - jx) / gw; if (j < 0 || j >= gw * gh || jx < ex.x0 || jx > ex.x1 || jy < ex.y0 || jy > ex.y1 || seen[j] || !vivid(j)) continue; seen[j] = 1; q.push(j); }
+    }
+    const area = (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1), fill = n / area;
+    if (n < 12 || fill < 0.55 || area < bw * bh * 0.15 || area > bw * bh * 4) continue;   // 太小、太空（文字）、太大都不是按鈕
+    const dist = Math.hypot((a.x0 + a.x1) / 2 - cxp, (a.y0 + a.y1) / 2 - cyp);
+    if (!best || dist < best.dist) best = { dist, a };
+  }
+  if (!best) return tg;
+  const a = best.a; return [a.y0 / gh * 1000, a.x0 / gw * 1000, (a.y1 + 1) / gh * 1000, (a.x1 + 1) / gw * 1000].map((v) => Math.round(v));
+}
+function thRender(cv, k, p) {
+  const src = th.imgs[k].post; cv.width = src.width; cv.height = src.height;
+  const x = cv.getContext('2d'); x.drawImage(src, 0, 0);
+  for (const o of p.ov) if (o.tg && o.n && o.t.trim()) thArrow(x, cv.width, cv.height, o);
+  for (const o of p.ov) if (o.tg && o.n) thTarget(x, cv.width, cv.height, o);
+  const hit = []; for (const o of p.ov) if (o.t.trim()) hit.push(thLabel(x, cv.width, cv.height, o)); else hit.push(null);
+  return hit;
+}
+// 自動避開原本的文字：把圖縮小算「細節量」（文字、線條的邊緣多），在 AI 給的位置附近找最乾淨、又不和其他標註重疊的地方
+function thAvoid(k, p) {
+  const src = th.imgs[k]?.post; if (!src || !p.ov.length) return;
+  const W = src.width, H = src.height, gw = 120, gh = Math.max(1, Math.round(120 * H / W));
+  const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, gw, gh);
+  const d = g.getImageData(0, 0, gw, gh).data, L = (i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  // 積分圖：任一矩形的細節量總和
+  const S = new Float64Array((gw + 1) * (gh + 1));
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const i = y * gw + x, e = (x + 1 < gw ? Math.abs(L(i) - L(i + 1)) : 0) + (y + 1 < gh ? Math.abs(L(i) - L(i + gw)) : 0);
+    S[(y + 1) * (gw + 1) + x + 1] = e + S[y * (gw + 1) + x + 1] + S[(y + 1) * (gw + 1) + x] - S[y * (gw + 1) + x];
+  }
+  const sum = (x0, y0, x1, y1) => { x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(gw, Math.ceil(x1)); y1 = Math.min(gh, Math.ceil(y1)); return x1 <= x0 || y1 <= y0 ? 0 : S[y1 * (gw + 1) + x1] - S[y0 * (gw + 1) + x1] - S[y1 * (gw + 1) + x0] + S[y0 * (gw + 1) + x0]; };
+  const mx = document.createElement('canvas').getContext('2d'), placed = [], f = gw / W;
+  // 要點的按鈕不能被文字蓋住
+  for (const o of p.ov) if (o.tg) { const [y0, x0, y1, x1] = o.tg.map((v) => v / 1000); placed.push({ x: x0 * gw - 2, y: y0 * gh - 2, w: (x1 - x0) * gw + 4, h: (y1 - y0) * gh + 4 }); }
+  for (const o of p.ov) {
+    const r = thRect(mx, W, H, o), m = r.rh * 0.3;   // 外框再留一點邊，避免貼著原本的字
+    const rw = (r.rw + m * 2) * f, rh = (r.rh + m * 2) * f, ax = (r.rx - m) * f, ay = (r.ry - m) * f;
+    let best = null; const R = o.tg ? 0.2 : 0.35, wd = o.tg ? 45 : 25;   // 步驟文字要靠近它指的按鈕
+    for (let dy = -R; dy <= R + 1e-4; dy += 0.02) for (let dx = -R; dx <= R + 1e-4; dx += 0.02) {
+      const x0 = ax + dx * gw, y0 = ay + dy * gh; if (x0 < 0 || y0 < 0 || x0 + rw > gw || y0 + rh > gh) continue;
+      const busy = sum(x0, y0, x0 + rw, y0 + rh) / (rw * rh);
+      const lap = placed.some((q) => x0 < q.x + q.w && x0 + rw > q.x && y0 < q.y + q.h && y0 + rh > q.y) ? 1e6 : 0;
+      const cost = busy * 4 + lap + Math.hypot(dx, dy) * wd;   // 越乾淨越好，但不要離 AI 給的位置太遠
+      if (!best || cost < best.cost) best = { cost, dx, dy, x: x0, y: y0 };
+    }
+    if (!best) continue;
+    const ddy = Math.round(best.dy * 1000), ddx = Math.round(best.dx * 1000);
+    o.box = [o.box[0] + ddy, o.box[1] + ddx, o.box[2] + ddy, o.box[3] + ddx];
+    placed.push({ x: best.x, y: best.y, w: rw, h: rh });
+  }
+}
+function thDraw(k) {
+  const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k), cv = $(`#thCv${k}`); if (!p || !cv || !th.imgs[k]) return;
+  th.imgs[k].hit = thRender(cv, k, p);
+}
+
+/* ---------- 畫面 ---------- */
 function renderThread() {
   const el = $('#thBody'); if (!el) return;
   const keep = { url: $('#thUrl')?.value ?? '', note: $('#thNote')?.value ?? '' };
@@ -35,7 +178,7 @@ function renderThread() {
     <p class="err" id="thUrlErr" hidden></p>
     <div class="th-up">
       <label class="btn">${th.imgs.length ? '重新選擇圖片' : '選擇圖片'}<input class="vh" type="file" id="thPhoto" accept="image/*" multiple></label>
-      <span class="muted">優惠活動頁、優惠券或商品頁截圖，最多 ${TH_MAX} 張；AI 會挑一張最清楚的當封面</span>
+      <span class="muted">優惠活動頁、優惠券或商品頁截圖，最多 ${TH_MAX} 張（可一次選多張）</span>
     </div>
     <p class="err" id="thPhotoErr" hidden></p>
     ${th.imgs.length ? `<div class="th-thumbs">${th.imgs.map((m, k) => `<figure><img data-k="${k}" alt="圖片 ${k + 1}"><figcaption>圖 ${k + 1}</figcaption></figure>`).join('')}</div>` : ''}
@@ -45,6 +188,21 @@ function renderThread() {
   <div id="thOut">${thOutHtml()}</div>`;
   $$('.th-thumbs img').forEach((im) => { im.src = th.imgs[+im.dataset.k].ai.toDataURL('image/jpeg', 0.7); });
   thFill();
+}
+function thPicsHtml(i) {
+  if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>${i.bridge?.photo ? '<img class="th-img" id="thImg" alt="封面圖">' : ''}`;
+  const pics = thPics(i); let n = 0;
+  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動位置。</p><div class="th-pics">${pics.map((p) => {
+    const no = p.use ? ++n : 0;
+    return `<div class="th-pic${p.use ? '' : ' off'}">
+      <label class="th-use"><input type="checkbox" data-thuse="${p.k}"${p.use ? ' checked' : ''}> ${p.use ? `第 ${no} 張` : '不發這張'}<span class="muted">（圖 ${p.k + 1}）</span></label>
+      ${p.reason && !p.use ? `<p class="muted sm">${esc(p.reason)}</p>` : ''}${p.use && p.failed && !p.ov.length ? '<p class="muted sm">這張自動加字失敗，可按「＋加文字」自己加。</p>' : ''}
+      <canvas class="th-cv" id="thCv${p.k}" data-k="${p.k}"></canvas>
+      <div class="th-ovs">${p.ov.map((o, j) => `<div class="th-ov">${o.n ? `<span class="th-stepn" title="領券步驟">步驟${CIRC[o.n] || o.n}</span>` : ''}<input data-thov="${p.k}:${j}" maxlength="20" value="${esc(o.t)}" aria-label="標註文字"><select data-thc="${p.k}:${j}" aria-label="顏色">${Object.entries(TH_COLORS).map(([c, v]) => `<option value="${c}"${o.c === c ? ' selected' : ''}>${v[2]}</option>`).join('')}</select><button type="button" data-act="thOvDel" data-k="${p.k}" data-j="${j}" aria-label="刪除這段文字">✕</button></div>`).join('')}</div>
+      <div class="acts"><button type="button" data-act="thOvAdd" data-k="${p.k}">＋加文字</button><button type="button" data-act="thDlOne" data-k="${p.k}">下載這張</button></div>
+    </div>`;
+  }).join('')}</div>
+  <div class="acts"><button type="button" class="pri" data-act="thDlAll">下載全部要發的圖片（${n} 張）</button></div>`;
 }
 function thOutHtml() {
   const i = thItem(), t = i?.thread; if (!t?.post1) return '';
@@ -56,8 +214,7 @@ function thOutHtml() {
     <textarea id="thPost" rows="10"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thPost">複製第一則</button></div>
     <h3>② 要發的圖片</h3>
-    <img class="th-img" id="thImg" alt="要發在第一則貼文的圖片">
-    <div class="acts"><button type="button" data-act="thDl">下載圖片</button></div>
+    ${thPicsHtml(i)}
     <h3>③ 橋接頁連結</h3>
     ${url ? `<p class="th-url">${esc(url.replace(/^https?:\/\//, ''))}</p>
     <img class="th-og" id="thOg" alt="連結預覽圖">
@@ -66,8 +223,12 @@ function thOutHtml() {
     <h3>④ 第二則串文（說明＋橋接頁連結＋揭露句）</h3>
     <textarea id="thReply" rows="7"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thReply">複製第二則</button></div>
+    ${t.tags?.length ? `<h3>Hashtag（${t.tags.length} 個）</h3>
+    <p class="th-tags">${t.tags.map((x) => `<span>${esc(x)}</span>`).join(' ')}</p>
+    <div class="acts"><button type="button" data-act="thCopyTags">複製全部 Hashtag</button></div>
+    <p class="hint">Threads 一則貼文只能有 1 個主題標籤，可挑一個放進貼文；全部 5 個可用在 Instagram、Facebook 等平台。</p>` : ''}
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從圖片讀到、文案用到的數字與日期</summary><ul>${list(t.facts)}</ul></details>` : ''}
-    <p class="hint">發文順序：先發第一則（貼上文字＋附上圖片），再到自己的貼文底下回覆第二則。已加入「發布清單」，狀態為「已產文案」，發出去後記得改成「已發布」。</p>
+    <p class="hint">發文順序：先發第一則（貼上文字＋依順序附上圖片），再到自己的貼文底下回覆第二則。已加入「發布清單」，狀態為「已產文案」，發出去後記得改成「已發布」。</p>
     <div class="acts"><button type="button" data-act="thNew">做下一則</button></div>
   </div>`;
 }
@@ -76,18 +237,18 @@ function thFill() {
   const i = thItem(); if (!i?.thread?.post1) return;
   const p = $('#thPost'); if (p) p.value = i.thread.post1;
   const r = $('#thReply'); if (r) r.value = thPost2(i);
-  const sel = th.for === i.id ? th.imgs[i.thread.sel] : null;
-  const im = $('#thImg'); if (im) im.src = sel ? sel.post.toDataURL('image/jpeg', 0.85) : i.bridge?.photo ? `/s/${i.bridge.code}/src.jpg?v=${i.bridge.at || ''}` : '';
+  if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
+  const im = $('#thImg'); if (im && i.bridge?.photo) im.src = `/s/${i.bridge.code}/src.jpg?v=${i.bridge.at || ''}`;
   const og = $('#thOg'); if (og && i.bridge?.code) og.src = `/s/${i.bridge.code}/og.jpg?v=${i.bridge.at || ''}`;
 }
+const thRedrawOut = () => { const y = window.scrollY; $('#thOut').innerHTML = thOutHtml(); thFill(); window.scrollTo(0, y); };
 
 function thLoad(files) {
   const e = $('#thPhotoErr'), bad = (m) => { e.textContent = m; e.hidden = false; };
   const list = [...(files || [])].filter((f) => /^image\//.test(f.type));
   if (!list.length) return bad('請選擇圖片檔');
   if (list.some((f) => f.size > 20e6)) return bad('有圖片太大（每張上限 20MB）');
-  const use = list.slice(0, TH_MAX);
-  Promise.all(use.map((f) => new Promise((ok, no) => {
+  Promise.all(list.slice(0, TH_MAX).map((f) => new Promise((ok, no) => {
     const url = URL.createObjectURL(f), im = new Image();
     im.onload = () => { ok({ name: f.name, ai: thCanvas(im, 1024), br: thCanvas(im, 1200), post: thCanvas(im, 2048) }); URL.revokeObjectURL(url); };
     im.onerror = () => { URL.revokeObjectURL(url); no(new Error(f.name)); };
@@ -96,6 +257,34 @@ function thLoad(files) {
     th.imgs = arr; th.for = ''; renderThread();
     if (list.length > TH_MAX) toast(`最多 ${TH_MAX} 張，只用前 ${TH_MAX} 張`);
   }).catch((er) => bad(`「${er.message}」讀不出來，請換一張（建議 JPG／PNG）`));
+}
+// Hashtag：補上 #、去掉空白與重複，最多 5 個
+const thTags = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => String(x ?? '').replace(/\s+/g, '').replace(/^#*/, '#')).filter((x) => x.length > 1 && x.length <= 30))].slice(0, 5);
+// AI 回傳的 images → 每張圖的設定（每張上傳的圖都會有一筆）
+function thPicsFrom(o, n) {
+  const src = Array.isArray(o.images) ? o.images : [], num = (v) => (Number.isFinite(+v) ? +v : NaN);
+  return Array.from({ length: n }, (_, k) => {
+    const g = src.find((x) => num(x?.index) === k) || {}, m = o._marks?.[k];
+    const ov = (Array.isArray(m?.overlays) ? m.overlays : []).slice(0, 4).map((v) => {
+      const box = Array.isArray(v?.box) && v.box.length === 4 && v.box.every((z) => Number.isFinite(+z)) ? v.box.map(Number) : [60, 100, 160, 900];
+      return { t: String(v?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 20), box, c: TH_COLORS[v?.color] ? v.color : 'red' };
+    }).filter((v) => v.t);
+    // 領券步驟：文字預設放在按鈕旁邊（右側放不下就放左側），之後再自動避開原本的文字
+    const okBox = (b) => Array.isArray(b) && b.length === 4 && b.every((z) => Number.isFinite(+z)) && +b[2] > +b[0] && +b[3] > +b[1];
+    (Array.isArray(m?.steps) ? m.steps : []).filter((v) => okBox(v?.target) && String(v?.text ?? '').trim()).slice(0, 3).forEach((v, j) => {
+      const tg = v.target.map(Number), cy = (tg[0] + tg[2]) / 2, right = tg[3] < 620;
+      const box = right ? [cy - 45, tg[3] + 30, cy + 45, Math.min(1000, tg[3] + 380)] : [cy - 45, Math.max(0, tg[1] - 380), cy + 45, tg[1] - 30];
+      ov.push({ t: String(v.text).replace(/\s+/g, ' ').trim().slice(0, 12), box, c: 'red', n: Number.isInteger(+v.n) && +v.n > 0 && +v.n < 6 ? +v.n : j + 1, tg });
+    });
+    return { k, use: g.use !== false, order: Number.isFinite(num(g.order)) ? num(g.order) : 99 + k, reason: String(g.reason ?? '').trim().slice(0, 120), ov, failed: !!m?.failed };
+  });
+}
+function thSave(b, k) {
+  const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k); if (!p) return;
+  const cv = document.createElement('canvas'); thRender(cv, k, p);
+  const list = thPics(i).filter((q) => q.use), no = list.indexOf(p) + 1;
+  const a = document.createElement('a'); a.download = `${slugify(i.thread.title || i.name || 'post') || 'post'}-${no || k + 1}.jpg`;
+  return new Promise((ok) => cv.toBlob((bl) => { a.href = URL.createObjectURL(bl); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); ok(); }, 'image/jpeg', 0.92));
 }
 
 Object.assign(ACT, {
@@ -110,46 +299,88 @@ Object.assign(ACT, {
     try {
       // 分潤連結不送給 AI：只送圖片、選填補充說明與平台名稱
       const images = th.imgs.map((m) => ({ mime: 'image/jpeg', data: m.ai.toDataURL('image/jpeg', 0.8).split(',')[1] }));
-      const j = await ai('thread_post', { note, mall: mallOf(url), images }, b);
+      // 貼文與每張圖的重點標註文字同時產生（分開呼叫，每次都不會超過伺服器時間上限）；標註失敗不影響貼文
+      const mark = (im) => ai('thread_marks', { images: [im] }).then((r) => { const v = r.json || looseJSON(r.text); if (!v) throw new Error('bad'); return v; });
+      const marks = images.map((im) => mark(im).catch(() => mark(im)).catch(() => ({ failed: true })));   // 失敗重試一次
+      const post = () => ai('thread_post', { note, mall: mallOf(url), images }, b);
+      // AI 偶爾卡住逾時（504）：自動再試一次
+      const [j, ...mk] = await Promise.all([post().catch((e) => { if (e.status !== 504) throw e; out.innerHTML = '<div class="card loading">AI 回應較慢，自動重試中…</div>'; return post(); }), ...marks]);
       o = j.json || looseJSON(j.text);
+      if (o) o._marks = mk;
       if (!o || typeof o.post1?.text !== 'string' || !o.post1.text.trim() || typeof o.post2?.text !== 'string') throw new Error('AI 回傳的格式有誤，請再按一次「產生串文」');
     } catch (e) { showErr(out, e); return; }
     const str = (v, n) => String(v ?? '').trim().slice(0, n), arr = (a) => (Array.isArray(a) ? a : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 12);
-    const k = Number.isInteger(o.image?.selected_index) && o.image.selected_index >= 0 && o.image.selected_index < th.imgs.length ? o.image.selected_index : 0;
-    const title = str(o.image?.title, 24).replace(/[\s。，、！？!?,.]+$/g, ''), subtitle = str(o.image?.subtitle, 40);
+    const pics = thPicsFrom(o, th.imgs.length);
+    if (!pics.some((p) => p.use)) pics[0].use = true;
+    const ck = Number.isInteger(o.cover?.index) && o.cover.index >= 0 && o.cover.index < th.imgs.length ? o.cover.index : (pics.slice().sort((a, c) => (c.use - a.use) || (a.order - c.order))[0].k);
+    const title = str(o.cover?.title, 24).replace(/[\s。，、！？!?,.]+$/g, ''), subtitle = str(o.cover?.subtitle, 40);
     const name = title || note.slice(0, 40) || '串文發布';
     // 同一個分潤連結沿用清單裡的同一筆，否則新增一筆手動商品
     const now = new Date().toISOString();
     let i = items.find((x) => x.aff === url && !isShop(x));
     if (!i) { i = { id: 'man_' + uid(), manual: true, name, price: 0, category: '未分類', aff: url, shop: '', platform: 'threads', status: 'todo', queuedAt: now, createdAt: now, note: '' }; items.push(i); }
-    i.thread = { template: o.template === 'C' ? 'C' : 'A', post1: str(o.post1.text, 1500), post2: str(o.post2.text, 800), title, subtitle, sel: k, facts: arr(o.facts_used), warnings: arr(o.warnings), at: now };
+    i.thread = { template: o.template === 'C' ? 'C' : 'A', post1: str(o.post1.text, 1500), post2: str(o.post2.text, 800), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
+    pics.forEach((p) => {
+      for (const o of p.ov) if (o.tg) { try { const t = thSnap(p.k, o.tg), dy = (t[0] + t[2] - o.tg[0] - o.tg[2]) / 2, dx = (t[1] + t[3] - o.tg[1] - o.tg[3]) / 2; o.tg = t; o.box = o.box.map((v, z) => Math.round(v + (z % 2 ? dx : dy))); } catch { /* 用 AI 給的位置 */ } }
+      try { thAvoid(p.k, p); } catch { /* 找不到更好位置就用 AI 給的 */ }
+    });
     setStatus(i, 'copy'); i.aiAt = now;
     store.set('thLast', i.id); th.for = i.id; save.i();
-    // 橋接頁：用 AI 挑的封面圖＋圖上標題、副標做預覽圖（之後可在卡片上「編輯預覽圖」改模板）
-    const img = th.imgs[k].br, cv = document.createElement('canvas'); cv.width = 1200; cv.height = 630;
+    // 橋接頁：用 AI 挑的封面圖（原圖）＋圖上標題、副標做預覽圖（之後可在卡片上「編輯預覽圖」改模板）
+    const img = th.imgs[ck].br, cv = document.createElement('canvas'); cv.width = 1200; cv.height = 630;
     const head = title || name, style = i.bridge?.style || 'classic';
     drawBridge(cv, { style, head, sub: subtitle, name: i.name, kind: 'item', img, fit: 'contain', photoOnly: false, hideName: true });
     const desc = noTags(i.thread.post1).replace(/\s+/g, ' ').slice(0, 300);
     try {
       const r = await bridgeApi({ action: 'save', code: i.bridge?.code || '', slug: slugify(head), kind: 'item', title: head, desc, dest: url, image: cv.toDataURL('image/jpeg', 0.88), photo: img.toDataURL('image/jpeg', 0.85) }, b);
       i.bridge = { code: r.code, at: r.at, title: head, head, sub: subtitle, desc, style, photo: true, photoOnly: false, fit: 'contain', showName: false, slug: r.slug || undefined };
-      save.i(); toast('串文與橋接頁都產生好了');
+      save.i(); toast('串文、圖片與橋接頁都產生好了');
     } catch (e) { toast(`文案已產生，但橋接頁建立失敗：${e.message}`); }
-    $('#thOut').innerHTML = thOutHtml(); thFill();
+    thRedrawOut();
   },
   thCopy(b) { copy($(`#${b.dataset.t}`)?.value.trim(), b); },
+  thCopyTags(b) { const t = thItem()?.thread?.tags; if (t?.length) copy(t.join(' '), b); },
   thCopyUrl(b) { const i = thItem(); if (i) copy(bridgeShareUrl(i), b); },
-  thDl() {
-    const i = thItem(), sel = th.for === i?.id ? th.imgs[i.thread.sel] : null;
-    const a = document.createElement('a'); a.download = `${slugify(i?.thread?.title || i?.name || 'post') || 'post'}.jpg`;
-    if (sel) { sel.post.toBlob((bl) => { a.href = URL.createObjectURL(bl); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.92); }
-    else if (i?.bridge?.photo) { a.href = `/s/${i.bridge.code}/src.jpg`; a.click(); }
-    else toast('找不到圖片，請重新選擇圖片後再產生');
+  thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
+  thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
+  thDlOne(b) { if (thHas(thItem())) thSave(b, +b.dataset.k); },
+  async thDlAll() {
+    const i = thItem(); if (!thHas(i)) return;
+    const list = thPics(i).filter((q) => q.use);
+    for (const p of list) { await thSave(null, p.k); await new Promise((r) => setTimeout(r, 400)); }   // 間隔一下，瀏覽器才不會擋連續下載
+    toast(`已下載 ${list.length} 張`);
   },
   thNew() { store.set('thLast', ''); th.imgs = []; th.for = ''; const u = $('#thUrl'), n = $('#thNote'); if (u) u.value = ''; if (n) n.value = ''; renderThread(); window.scrollTo(0, 0); },
 });
 
-document.addEventListener('change', (e) => { if (e.target.id === 'thPhoto') thLoad(e.target.files); });
+const thP = (s) => { const [k, j] = String(s).split(':').map(Number); const p = thItem()?.thread?.pics?.find((q) => q.k === k); return { k, j, p, o: p?.ov[j] }; };
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.id === 'thPhoto') thLoad(t.files);
+  else if (t.dataset.thc) { const { k, o } = thP(t.dataset.thc); if (o) { o.c = t.value; save.i(); thDraw(k); } }
+  else if (t.dataset.thuse) { const p = thItem()?.thread?.pics?.find((q) => q.k === +t.dataset.thuse); if (p) { p.use = t.checked; if (t.checked && p.order > 90) p.order = 90; save.i(); thRedrawOut(); } }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.dataset?.thov) { const { k, o } = thP(e.target.dataset.thov); if (o) { o.t = e.target.value; clearTimeout(th.st); th.st = setTimeout(() => save.i(), 600); thDraw(k); } }
+});
+// 在圖上拖曳標註文字
+const thPt = (cv, e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+document.addEventListener('pointerdown', (e) => {
+  const cv = e.target.closest?.('.th-cv'); if (!cv) return;
+  const k = +cv.dataset.k, hit = th.imgs[k]?.hit || [], q = thPt(cv, e);
+  for (let j = hit.length - 1; j >= 0; j--) {
+    const h = hit[j]; if (!h || q.x < h.x || q.x > h.x + h.w || q.y < h.y || q.y > h.y + h.h) continue;
+    const p = thItem()?.thread?.pics?.find((z) => z.k === k), o = p?.ov[j]; if (!o) return;
+    th.drag = { cv, k, o, sx: q.x, sy: q.y, box: o.box.slice() }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
+});
+document.addEventListener('pointermove', (e) => {
+  const d = th.drag; if (!d) return;
+  const q = thPt(d.cv, e), cl = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  const dx = cl((q.x - d.sx) / d.cv.width * 1000, -d.box[1], 1000 - d.box[3]), dy = cl((q.y - d.sy) / d.cv.height * 1000, -d.box[0], 1000 - d.box[2]);
+  d.o.box = [d.box[0] + dy, d.box[1] + dx, d.box[2] + dy, d.box[3] + dx].map((v) => Math.round(v)); thDraw(d.k);
+});
+document.addEventListener('pointerup', () => { if (th.drag) { th.drag = null; save.i(); } });
 
 VIEWS.push('thread');
 RENDER.thread = renderThread;

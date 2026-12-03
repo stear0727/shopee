@@ -1,7 +1,7 @@
 // /api/ai — 唯一的後端端點：任務白名單、伺服器端組裝提示詞、呼叫 Gemini。
 // 金鑰只來自環境變數 GEMINI_API_KEY，或使用者以 x-gemini-key 標頭自備（不記錄、不寫日誌）。
 
-const TASKS = new Set(['analyze', 'video_plan', 'trend_pick', 'thread_post']);
+const TASKS = new Set(['analyze', 'video_plan', 'trend_pick', 'thread_post', 'thread_marks']);
 // 影片風格代碼與說明（要和 public/video.js 的 STYLES 一致）
 const STYLE_DESC = { weather: '氣象播報', meme: '迷因爆笑', trailer: '電影預告', neon: '深夜霓虹', fighter: '格鬥遊戲對決', kraft: '牛皮紙手繪', thermal: '熱感應鏡頭', dating: '交友配對',
   news: '新聞快報', cooking: '料理節目', sports: '體育轉播', scifi: '科幻全息', retro: '復古錄影帶', pixel: '像素遊戲', comic: '美式漫畫', magazine: '時尚雜誌',
@@ -111,6 +111,7 @@ ${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '�
 
 第二則（連結則）：
 - 一到三行說明怎麼用或要注意什麼。
+- 只要任何一張圖是優惠券、券面或領券畫面，第二則一定要寫優惠券資訊與領券步驟（可到六行，每張券各一行、每個步驟各一行，句子要短，用「・」分隔條件），不可省略：每一張讀得到的券都要列出（折抵金額或折數、低消門檻、適用範圍、使用期限、每人限領張數，只寫圖片讀得到的，讀不到的不要猜，放進 warnings）；接著每一張含領券按鈕的圖都要用「圖N）」寫領券步驟（例：圖二）點「領取」→ 結帳時選這張券），N 是該圖的發文順序 order。
 - 接著放 {{BRIDGE_URL}}。
 - 最後一行固定為：本篇含${mall}分潤連結
 
@@ -149,22 +150,42 @@ ${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '�
 - 不要寫功效、療效、「保證」「最」「第一」。
 - 圖片看不清楚或讀不到期限時，不要猜，放進 warnings。
 
+【Hashtag】
+- 另外給 5 個 hashtag（不放進 post1、post2）：繁體中文為主、# 開頭、不含空白，涵蓋品類、品牌或活動名稱、使用情境、目標族群、熱門搜尋詞；只能用圖片裡看得到的品牌與活動，不要用療效、誇大或其他品牌的字眼。
+
 【圖片設定】
-- 從輸入圖片中挑 1 張最清楚、適合當封面的（selected_index，從 0 起算）。
-- 不要選含帳號、姓名、電話、地址、訂單資訊的圖。
-- 給圖上標題（title，12 字內）和副標（subtitle，20 字內），內容只能用圖片裡讀到的事實。
+- 每張輸入圖片都要判斷要不要發（use）：活動頁、優惠券、商品頁等清楚、有資訊的圖都要用，可以多張，不要只挑一張。
+- 含帳號、姓名、電話、地址、訂單資訊，或模糊、沒有資訊的圖不要用：use 設 false，在 reason 說明，並放進 warnings。
+- order：發文時的圖片順序（從 1 起算），活動主視覺或優惠券放前面；第二則的「圖一）」就是指 order 1 的圖。
+- cover：挑 1 張最清楚、適合當連結預覽封面的（index），給圖上標題（title，12 字內）和副標（subtitle，20 字內），內容只能用圖片裡讀到的事實。
 
 【輸出 JSON】
 {
   "template": "A" 或 "C",
   "post1": { "text": "…" },
   "post2": { "text": "…{{BRIDGE_URL}}…\\n本篇含${mall}分潤連結" },
-  "image": { "selected_index": 0, "title": "", "subtitle": "" },
+  "images": [{ "index": 0, "use": true, "order": 1, "reason": "不用時的原因（要用時為空字串）" }],
+  "cover": { "index": 0, "title": "", "subtitle": "" },
   "facts_used": ["圖片裡讀到、文案用到的數字與日期"],
-  "warnings": ["看不清楚、疑似個資、讀不到期限等"]
+  "warnings": ["看不清楚、疑似個資、讀不到期限等"],
+  "hashtags": ["#關鍵字1", "#關鍵字2", "#關鍵字3", "#關鍵字4", "#關鍵字5"]
 }`;
-      return { json: true, sys, text: `${hasImage ? `附上 ${cnt} 張圖片，依上傳順序編號 0 到 ${cnt - 1}（selected_index 用這個編號；warnings 裡提到圖片時改寫成「圖1、圖2…」，從 1 起算）。` : '沒有附圖：請在 warnings 說明需要圖片。'}今天日期（台灣）：${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}（用來把圖片上的日期換算成「明天／這週」）。${note ? `\n使用者補充說明（未經查證，只能當參考，數字與期限仍以圖片為準）：${JSON.stringify(note)}` : ''}
+      return { json: true, sys, perTry: 16000, text: `${hasImage ? `附上 ${cnt} 張圖片，依上傳順序編號 0 到 ${cnt - 1}（images[].index 與 cover.index 用這個編號，每張圖都要在 images 裡出現一次；warnings 與 reason 裡提到圖片時改寫成「圖1、圖2…」，從 1 起算）。` : '沒有附圖：請在 warnings 說明需要圖片。'}今天日期（台灣）：${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}（用來把圖片上的日期換算成「明天／這週」）。${note ? `\n使用者補充說明（未經查證，只能當參考，數字與期限仍以圖片為準）：${JSON.stringify(note)}` : ''}
 請依系統指示只輸出 JSON。` };
+    }
+    case 'thread_marks': {
+      // 串文發布：在一張要發的圖片上規劃重點標註文字（每張圖各呼叫一次、平行處理）
+      return { json: true, fast: true, perTry: 12000, text: `${hasImage ? '附圖' : '（沒有附圖）'}是要發在 Threads 推廣貼文裡的一張圖片（優惠活動頁、優惠券或商品頁）。
+請在圖片適當位置加 1 到 2 個（最多 3 個）醒目的重點標註文字，讓滑手機的人一眼看到重點（例：滿499折50、限領1張、12/5開搶）。
+規則：
+1. 每則 2 到 10 字，只能用這張圖片裡讀到的事實（數字、日期、品名、條件），數字照圖片原樣寫，不要自己計算或換算（例如不要算單價、折數），不要加表情符號，不要寫「最」「第一」「保證」或功效。
+2. box 是放文字的位置 [ymin, xmin, ymax, xmax]，用 0 到 1000 的正規化座標（以整張圖為準）；一定要放在空白或單純背景的區域，緊鄰它強調的那個資訊；不可以蓋在圖片原本的任何文字、價格、日期、按鈕或商品主體上（標註是額外加上的強調，原本的資訊必須仍看得見）；寬度要放得下文字，高度約為圖高的 8% 到 12%；多個標註不要互相重疊。
+3. color 選跟該位置背景對比最清楚的：red、yellow、white、black。
+4. 圖片模糊、沒有可用資訊，或含帳號、姓名、電話、地址、訂單資訊時，overlays 與 steps 都給空陣列。
+5. 若這張是優惠券領取畫面（有「領取」「領券」「立即領」「使用」等按鈕或券面），另外在 steps 標示領券步驟，依操作順序 1 到 3 步：
+   n 是步驟編號；text 是 2 到 8 字的動作說明（例：點領取、選這張券、去結帳）；target 是要點的按鈕或區域本身的位置 [ymin, xmin, ymax, xmax]（0 到 1000，要剛好框住它）。
+   只標圖片上真的看得到的按鈕，看不到的步驟不要編；這時 overlays 最多 1 個（例如券的面額）。不是領券畫面時 steps 給空陣列。
+只輸出 JSON：{"overlays":[{"text":"滿499折50","box":[80,520,170,960],"color":"red"}],"steps":[{"n":1,"text":"點領取","target":[600,700,680,950]}]}` };
     }
     case 'video_plan': {
       // 只依使用者輸入的提示詞設計風格、分鏡與文案（AI 不看影片）
@@ -249,8 +270,8 @@ export default async (req) => {
   }
   const images = [];
   // 串文發布：最多 4 張圖，合計不超過 MAX_IMAGE
-  if (task === 'thread_post' && Array.isArray(payload.images)) {
-    const arr = payload.images.slice(0, 4);
+  if ((task === 'thread_post' || task === 'thread_marks') && Array.isArray(payload.images)) {
+    const arr = payload.images.slice(0, task === 'thread_marks' ? 1 : 4);
     if (!arr.every(okImg) || arr.reduce((t, im) => t + im.data.length, 0) > MAX_IMAGE) return json(400, { ok: false, error: '圖片格式或大小不符' });
     images.push(...arr);
   }

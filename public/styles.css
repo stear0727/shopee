@@ -467,3 +467,15 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .th-og { display: block; max-width: min(100%, 480px); border-radius: 8px; border: 1px solid #e2e8f0; margin: .4rem 0; }
 .th-url { font-weight: 600; word-break: break-all; }
 .th-out h3 { margin-top: 1.2rem; }
+.th-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin: .6rem 0; }
+.th-pic { min-width: 0; border: 1px solid #e2e8f0; border-radius: 10px; padding: .7rem; background: #fff; }
+.th-pic.off { opacity: .55; }
+.th-use { display: flex; align-items: center; gap: .4rem; font-weight: 600; margin-bottom: .4rem; }
+.th-cv { display: block; width: 100%; height: auto; border-radius: 6px; touch-action: none; cursor: move; background: #f1f5f9; }
+.th-ovs { margin-top: .5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+.th-ov { display: flex; gap: .35rem; }
+.th-ov input { flex: 1 1 0; min-width: 0; width: auto; }
+.th-ov select { flex: 0 0 6.8em; width: 6.8em; padding-left: .3rem; padding-right: .3rem; }
+.th-ov button { flex: 0 0 auto; padding: 0 .55rem; }
+.th-tags span { display: inline-block; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: .15rem .65rem; margin: 0 .3rem .35rem 0; font-size: .9rem; }
+.th-stepn { flex: 0 0 auto; align-self: center; font-size: .8rem; font-weight: 700; color: #e11d48; white-space: nowrap; }
