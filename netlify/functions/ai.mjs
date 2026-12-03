@@ -1,7 +1,7 @@
 // /api/ai — 唯一的後端端點：任務白名單、伺服器端組裝提示詞、呼叫 Gemini。
 // 金鑰只來自環境變數 GEMINI_API_KEY，或使用者以 x-gemini-key 標頭自備（不記錄、不寫日誌）。
 
-const TASKS = new Set(['analyze', 'video_plan', 'trend_pick']);
+const TASKS = new Set(['analyze', 'video_plan', 'trend_pick', 'thread_post']);
 // 影片風格代碼與說明（要和 public/video.js 的 STYLES 一致）
 const STYLE_DESC = { weather: '氣象播報', meme: '迷因爆笑', trailer: '電影預告', neon: '深夜霓虹', fighter: '格鬥遊戲對決', kraft: '牛皮紙手繪', thermal: '熱感應鏡頭', dating: '交友配對',
   news: '新聞快報', cooking: '料理節目', sports: '體育轉播', scifi: '科幻全息', retro: '復古錄影帶', pixel: '像素遊戲', comic: '美式漫畫', magazine: '時尚雜誌',
@@ -93,6 +93,79 @@ ${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '�
 請挑出「最能自然、正面地結合這個${p.kind === 'shop' ? '賣場' : '商品'}來寫推廣貼文」的一個話題：同類商品、相同使用情境、相同族群喜好、節令或流行文化都算；只是硬拗、或屬於政治、災難、傷亡、犯罪、未證實八卦、特定個人私生活的話題都不要選。若沒有任何一個搭得上，topic 設為 null。
 只輸出 JSON：{"topic":"完全照抄清單中的話題名稱，或 null","reason":"一句話說明為什麼搭得上（或為什麼都搭不上），25 字內"}` };
     }
+    case 'thread_post': {
+      // 串文發布（使用者指定的兩段式串文架構）：看使用者上傳的圖片寫兩則 Threads 串文；分潤連結不會送來，前端把 {{BRIDGE_URL}} 換成橋接網址
+      const mall = p.mall === 'coupang' ? '酷澎' : '蝦皮', cnt = Math.max(1, Math.min(4, n(p._n) || 1)), note = s(p.note, 300);
+      const sys = `你是 Threads 貼文寫手，幫${mall}分潤帳號寫串文。
+輸入：使用者提供的圖片（優惠活動頁、優惠券、商品頁）。
+輸出：一組兩段式串文＋要發的圖片設定，只輸出 JSON。
+
+【串文結構】
+共兩則。第一則是主貼文，第二則是作者自己的第一則回覆。
+
+第一則（鉤子）：
+- 不得出現任何網址。
+- 一句一行，句子要短，口語，語助詞（欸、啦、根本）可用。
+- 關鍵數字用 ❗️ 夾住，可用「！！！」，表情最多 2 個（🤣🫠）。
+- 順序依模板，見下。
+
+第二則（連結則）：
+- 一到三行說明怎麼用或要注意什麼。
+- 接著放 {{BRIDGE_URL}}。
+- 最後一行固定為：本篇含${mall}分潤連結
+
+【模板 A：活動／優惠券預告（圖片是活動頁或優惠券時用）】
+第一則依序：
+1. 開頭詞：冷知識
+2. 一句抓注意的話（例：真的沒人知道嗎！！！）
+3. 指名對象（例：想買【品類】的人）
+4. 「明天／這週【日期】是【品牌】的【活動名稱】」
+5. 折扣或券的重點，只能用圖片裡讀到的數字
+6. 列 2 到 3 個品類或商品
+7. 輕鬆收尾，不編故事（例：先收藏起來）
+第二則：
+圖一）怎麼領券或進活動（依圖片內容）
+記得提醒條件、門檻、期限
+{{BRIDGE_URL}}
+本篇含${mall}分潤連結
+
+【模板 C：收藏清單（圖片含多間店或多個商品時用）】
+第一則：
+冷知識：
+想在${mall}買【族群或需求】的 先收藏這幾間：
+1. 【店名或商品】｜【一句特色】
+2. ……（共 3 到 5 項，只列圖片裡看得到的）
+第二則：
+一行一項附說明
+{{BRIDGE_URL}}
+本篇含${mall}分潤連結
+
+【寫法規則】
+- 時間要具體：「明天」比「今天」好，期限必須來自圖片。
+- 點名對象必寫。
+- 每次開頭、收尾的用字要和範例不同，不得照抄範例句子。
+- 不要寫比價說法（比好市多便宜之類），除非圖片上明確標示。
+- 不要編造使用經驗或見證角色（男友、店員、教練），不要寫「我買了」。
+- 不要寫功效、療效、「保證」「最」「第一」。
+- 圖片看不清楚或讀不到期限時，不要猜，放進 warnings。
+
+【圖片設定】
+- 從輸入圖片中挑 1 張最清楚、適合當封面的（selected_index，從 0 起算）。
+- 不要選含帳號、姓名、電話、地址、訂單資訊的圖。
+- 給圖上標題（title，12 字內）和副標（subtitle，20 字內），內容只能用圖片裡讀到的事實。
+
+【輸出 JSON】
+{
+  "template": "A" 或 "C",
+  "post1": { "text": "…" },
+  "post2": { "text": "…{{BRIDGE_URL}}…\\n本篇含${mall}分潤連結" },
+  "image": { "selected_index": 0, "title": "", "subtitle": "" },
+  "facts_used": ["圖片裡讀到、文案用到的數字與日期"],
+  "warnings": ["看不清楚、疑似個資、讀不到期限等"]
+}`;
+      return { json: true, sys, text: `${hasImage ? `附上 ${cnt} 張圖片，依上傳順序編號 0 到 ${cnt - 1}（selected_index 用這個編號；warnings 裡提到圖片時改寫成「圖1、圖2…」，從 1 起算）。` : '沒有附圖：請在 warnings 說明需要圖片。'}今天日期（台灣）：${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}（用來把圖片上的日期換算成「明天／這週」）。${note ? `\n使用者補充說明（未經查證，只能當參考，數字與期限仍以圖片為準）：${JSON.stringify(note)}` : ''}
+請依系統指示只輸出 JSON。` };
+    }
     case 'video_plan': {
       // 只依使用者輸入的提示詞設計風格、分鏡與文案（AI 不看影片）
       const dur = Math.max(14, Math.min(19, n(p.seconds) || 17));
@@ -165,6 +238,7 @@ export default async (req) => {
   const { task, payload } = body || {};
   if (!TASKS.has(task) || !payload || typeof payload !== 'object') return json(400, { ok: false, error: '任務名稱不合法' });
 
+  const okImg = (im) => /^image\/(jpeg|png|webp)$/.test(im?.mime) && typeof im.data === 'string' && im.data.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(im.data);
   let image = null;
   if (task === 'rank_extract' && payload.image) {
     const im = payload.image;
@@ -174,8 +248,15 @@ export default async (req) => {
     image = im;
   }
   const images = [];
+  // 串文發布：最多 4 張圖，合計不超過 MAX_IMAGE
+  if (task === 'thread_post' && Array.isArray(payload.images)) {
+    const arr = payload.images.slice(0, 4);
+    if (!arr.every(okImg) || arr.reduce((t, im) => t + im.data.length, 0) > MAX_IMAGE) return json(400, { ok: false, error: '圖片格式或大小不符' });
+    images.push(...arr);
+  }
   const rest = { ...payload }; delete rest.image; delete rest.images;
   if (Buffer.byteLength(JSON.stringify(rest)) > MAX_PAYLOAD) return json(400, { ok: false, error: '資料過大（上限 12 KB），請縮小輸入' });
+  rest._n = images.length;
 
   const pr = build(task, rest, !!image || images.length > 0);
   const media = [...(image ? [image] : []), ...images].map((im) => ({ inline_data: { mime_type: im.mime, data: im.data } }));

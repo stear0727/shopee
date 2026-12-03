@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="styles.css">
 <script src="app.js" defer></script>
 <script src="video.js" defer></script>
+<script src="thread.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
@@ -23,6 +24,7 @@
   <button type="button" class="nav-toggle" data-act="navToggle" aria-label="收合選單" aria-expanded="true" title="收合選單"><span aria-hidden="true">«</span></button>
   <a href="#list" data-v="list" title="商品分析"><span class="ic" aria-hidden="true">📦</span><span class="lb">商品分析</span></a>
   <a href="#pub" data-v="pub" title="發布清單"><span class="ic" aria-hidden="true">📝</span><span class="lb">發布清單</span></a>
+  <a href="#thread" data-v="thread" title="串文發布"><span class="ic" aria-hidden="true">🧵</span><span class="lb">串文發布</span></a>
   <a href="#video" data-v="video" title="影片製作"><span class="ic" aria-hidden="true">🎬</span><span class="lb">影片製作</span></a>
   <a href="#stats" data-v="stats" title="點擊統計"><span class="ic" aria-hidden="true">📊</span><span class="lb">點擊統計</span></a>
   <a href="#settings" data-v="settings" title="設定"><span class="ic" aria-hidden="true">⚙️</span><span class="lb">設定</span></a>
@@ -81,6 +83,13 @@
 </section>
 
 <!-- 影片製作 -->
+<!-- 串文發布：分潤連結＋圖片 → 兩則 Threads 串文＋橋接頁 -->
+<section id="v-thread" class="view" hidden>
+  <h1 tabindex="-1">串文發布</h1>
+  <p class="hint">貼上分潤連結、選優惠活動頁／優惠券／商品頁截圖（最多 4 張），AI 依固定的兩段式串文架構產生：① 第一則貼文（鉤子，不放連結）② 要發的圖片 ③ 橋接頁連結 ④ 第二則串文（說明＋橋接頁連結＋「本篇含分潤連結」）。分潤連結不會傳給 AI。</p>
+  <div id="thBody"></div>
+</section>
+
 <section id="v-video" class="view" hidden>
   <h1 tabindex="-1">影片製作</h1>
   <p class="hint">把你拍的商品實拍影片剪成 9:16、14–19 秒的特色銷售短影音：依提示詞由 AI 設計風格、分鏡與文案，自動加入轉場，配樂與音效由程式合成，直接在瀏覽器輸出 MP4。影片只存在這台瀏覽器，不會上傳。</p>
