@@ -17,13 +17,13 @@ const PLAT = { fb: 'Facebook（粉專／社團）', ig: 'Instagram（貼文／�
   reels: 'Instagram', shorts: 'YouTube', tiktok: 'TikTok', shopee_video: '蝦皮' };
 const SOCIAL = 'Facebook 粉專與社團、Instagram、Threads、LINE 社群、Dcard／PTT';
 
-const SYS = `你是電商聯盟行銷分析師，專精蝦皮分潤計畫與社群媒體圖文帶貨（${SOCIAL}）。
+const SYS = `你是電商聯盟行銷分析師，專精蝦皮、酷澎等電商分潤計畫與社群媒體圖文帶貨（${SOCIAL}）。
 規則：
 1. 一律使用繁體中文（台灣用語），語氣像真人分享，不要像廣告。
 2. 禁止捏造銷量、評價數、佣金率、價格等數字；資料不足時必須明確標示「假設」。
 3. 貼文第一句就要抓住注意力（痛點、反差、驚喜或數字），並依平台調整長度與語氣：Threads 短而口語、Facebook 社團可較長且重實用資訊、Instagram 搭配圖片與 hashtag、LINE 社群重優惠與限時感。
 4. 分潤連結通常放在留言、限動連結或個人頁，請依平台建議。
-5. 一律提醒：避免誇大或不實功效、價格與活動標註時效、使用實拍照片、不使用蝦皮商標造成官方誤認、遵守社團版規。
+5. 一律提醒：避免誇大或不實功效、價格與活動標註時效、使用實拍照片、不使用蝦皮、酷澎等平台商標造成官方誤認、遵守社團版規。
 6. 精簡，不寫開場白與客套話。
 7. 所有貼文（festivalPost.post、posts）一律使用 Threads 版型：第 1 行是抓住注意力的開頭；空一行；接著 2–4 行內文，每一句話獨立一行；空一行；最後一行是行動呼籲。整則適當點綴 1–3 個貼切的表情符號就好，不要每句都加（同一則不重複、不堆疊）；每一行的結尾不要用「。」或「，」（可以用！？或直接結束）；整則 500 字以內；Threads 一則只能有 1 個主題標籤，所以 posts 與 festivalPost 最多放 1 個 hashtag，放在最後一行（hashtags 欄位則一律提供 5 個標籤，不受這個限制）。longPost 每一句獨立一行，段落之間空一行，行尾同樣不用「。」或「，」，表情符號適量即可。換行一律用換行符號 \n，空一行用 \n\n。
 8. 貼文與所有欄位都不要出現「含分潤連結」「分潤」「業配」「合作」這類揭露字樣或標籤。`;
@@ -71,13 +71,13 @@ ${angle ? `這個話題已確認可以結合，切入角度：${angle}。請依�
 以下情況一律不結合，trendPost 設為 null，並在 trendNote 用一句話說明原因：政治與選舉、災難意外、傷亡、犯罪或司法案件、未經證實的爆料或八卦、涉及特定個人私生活${angle ? '' : '、完全找不到任何合理連結'}。`
         : '\ntrendPost 與 trendNote 設為 null。';
       // 賣場：只有賣場名稱（分潤連結不會送來）
-      const isShop = p.kind === 'shop';
-      return { json: true, text: `${isShop ? `請為以下蝦皮賣場（推廣整間賣場，不是單一商品）產出可直接在社群媒體使用的分潤貼文素材。
+      const isShop = p.kind === 'shop', mall = p.mall === 'coupang' ? '酷澎' : '蝦皮';
+      return { json: true, text: `${isShop ? `請為以下${mall}賣場（推廣整間賣場，不是單一商品）產出可直接在社群媒體使用的分潤貼文素材。
 只知道賣場名稱，不知道賣場實際販售的商品、價格、評價與優惠；可依名稱合理推測賣場類型與適合的族群，但不要捏造具體商品、價格、折扣、銷量或評價，需要時用「（請填入主打商品）」這類待填欄位。
 賣場資料（使用者輸入，未經查證）：
 ${JSON.stringify({ 賣場名稱: s(p.name, 60), 平台: plat(p.platform) })}` : `請分析以下候選商品是否值得在社群媒體發分潤貼文，並產出可直接使用的貼文素材。
 商品資料（使用者輸入，未經查證）：
-${JSON.stringify({ 名稱: s(p.name, 120), 分類: s(p.category, 40), 價格: n(p.price), 總佣金率百分比: n(p.rate), 平台: plat(p.platform), 形式: s(p.format, 20), 系統總分: n(p.total), 分級: s(p.grade, 2), 構面評分1到5: scores(p.scores) })}`}
+${JSON.stringify({ 名稱: s(p.name, 120), 購買平台: mall, 分類: s(p.category, 40), 價格: n(p.price), 總佣金率百分比: n(p.rate), 平台: plat(p.platform), 形式: s(p.format, 20), 系統總分: n(p.total), 分級: s(p.grade, 2), 構面評分1到5: scores(p.scores) })}`}
 只輸出 JSON，結構如下：
 {"verdict":"一句話判斷","festivalPost":{"festival":"節慶名稱","post":"節慶活動貼文"},"trendPost":{"topic":"趨勢話題","post":"結合話題的貼文"},"trendNote":"不結合時的原因（結合時為 null）","posts":["3 則可直接發布的短貼文：每則 60–150 字、Threads 版型（開頭一行、空一行、每句一行的內文、空一行、行動呼籲）、口語自然、第一句就抓住注意力（痛點、反差或驚喜）、適當點綴 1–3 個表情符號（不要每句都加）、行尾不用「。」或「，」、行動呼籲例如「連結在留言／個人頁」、最多 1 個 hashtag；三則風格不同（痛點型、開箱驚喜型、限時優惠型）"],"longPost":"一則 150–300 字的使用心得長文，適合 Facebook 社團或 Dcard：真實情境開頭、3 個重點、優缺點都提、結尾 CTA","headlines":["3–5 個吸睛的第一句／標題"],"carousel":[{"slide":"第 1 張","title":"圖上大字","text":"說明"}],"imageIdeas":["3–4 個實拍照片建議（拍什麼、怎麼構圖）"],"strengths":["優勢"],"risks":["風險"],"cta":"行動呼籲（含連結放哪裡）","hashtags":["一律 5 個 #關鍵字（繁體中文為主、# 開頭、不含空白；涵蓋商品類別、使用情境、核心賣點、目標族群、熱門搜尋詞）"],"bestTime":"建議發文時段與理由","replies":["2–3 個預想留言提問與建議回覆"],"tests":["A/B 測試建議"],"compliance":["合規提醒"]}
 carousel 為 Instagram 多圖輪播 5–6 張的內容規劃。主要平台：${plat(p.platform)}，貼文形式：${s(p.format, 20) || '圖文貼文'}。${festText}${trendText}` };
@@ -88,7 +88,7 @@ carousel 為 Instagram 多圖輪播 5–6 張的內容規劃。主要平台：${
       return { json: true, fast: true, perTry: 12000, text: `以下是目前 Threads 的熱門話題（只有名稱，未經查證）：
 ${topics.map((t, k) => `${k + 1}. ${t}`).join('\n')}
 
-${p.kind === 'shop' ? '蝦皮賣場' : '商品'}：${JSON.stringify({ 名稱: s(p.name, 120), 分類: s(p.category, 40) })}
+${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '商品'}：${JSON.stringify({ 名稱: s(p.name, 120), 分類: s(p.category, 40) })}
 
 請挑出「最能自然、正面地結合這個${p.kind === 'shop' ? '賣場' : '商品'}來寫推廣貼文」的一個話題：同類商品、相同使用情境、相同族群喜好、節令或流行文化都算；只是硬拗、或屬於政治、災難、傷亡、犯罪、未證實八卦、特定個人私生活的話題都不要選。若沒有任何一個搭得上，topic 設為 null。
 只輸出 JSON：{"topic":"完全照抄清單中的話題名稱，或 null","reason":"一句話說明為什麼搭得上（或為什麼都搭不上），25 字內"}` };

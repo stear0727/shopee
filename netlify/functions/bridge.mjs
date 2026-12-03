@@ -1,4 +1,4 @@
-// 橋接頁：/s/<代碼> 顯示預覽標籤（給 Threads 等平台產生美編卡片），真人載入後立刻轉到蝦皮分潤連結。
+// 橋接頁：/s/<代碼> 顯示預覽標籤（給 Threads 等平台產生美編卡片），真人載入後立刻轉到分潤連結（蝦皮或酷澎）。
 // /s/<代碼>/og.jpg：預覽圖。/api/bridge：建立／更新橋接頁與讀取點擊統計（存取規則同 /api/ai）。橋接頁建立後永久有效，沒有停用功能。
 // 機器人與真人看到的是同一個頁面；轉址由 /bridge.js 執行（爬蟲不執行 JS，所以會讀到預覽標籤）。
 import { getStore } from '@netlify/blobs';
@@ -11,9 +11,13 @@ const RESERVED = new Set(['api', 's', 'index', 'admin', 'netlify']);
 const CODE_RE = /^[A-Za-z0-9]{8}$/;
 const MAX_IMG = 1_500_000;   // 預覽圖上限（base64 解碼後）
 const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|meta-external|whatsapp|telegram|discord|slack|line-poker|linkedin|embedly|preview|curl|wget|python|okhttp|headless/i;
-// 只允許轉到蝦皮網域，避免被拿來做任意轉址
+// 只允許轉到蝦皮、酷澎網域，避免被拿來做任意轉址
 const SHOPEE_RE = /(^|\.)shopee\.(tw|com|sg|ph|vn|com\.my|co\.th|co\.id|com\.br|com\.mx|com\.co|cl)$|^(shp\.ee|shope\.ee)$/i;
-export const okDest = (u) => { try { const x = new URL(String(u)); return (x.protocol === 'https:' || x.protocol === 'http:') && SHOPEE_RE.test(x.hostname); } catch { return false; } };
+const COUPANG_RE = /(^|\.)coupang\.com$|^coupa\.ng$/i;
+const destHost = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' || x.protocol === 'http:' ? x.hostname : ''; } catch { return ''; } };
+export const okDest = (u) => { const h = destHost(u); return !!h && (SHOPEE_RE.test(h) || COUPANG_RE.test(h)); };
+const isShopeeDest = (u) => SHOPEE_RE.test(destHost(u));
+const mallName = (u) => (isShopeeDest(u) ? '蝦皮' : '酷澎');
 
 const store = () => getStore({ name: 'shoopee-bridge', consistency: 'strong' });
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -80,7 +84,7 @@ function page(rec, origin, ver, intent = '') {
 <main class="bx">
 <img src="/s/${esc(rec.code)}/og.jpg?v=${rec.at}" alt="" width="1200" height="630">
 <h1>${esc(rec.title)}</h1>
-<p class="go-msg">正在前往蝦皮…</p>
+<p class="go-msg">正在前往${mallName(rec.dest)}…</p>
 <a id="go" class="go" href="${esc(rec.dest)}"${intent ? ` data-intent="${esc(intent)}"` : ''} rel="nofollow sponsored noopener">前往${rec.kind === 'shop' ? '賣場' : '商品頁'}</a>
 </main>
 </body></html>`;
@@ -111,8 +115,8 @@ async function handle(req, context) {
     if (req.method === 'GET' && !BOT_RE.test(req.headers.get('user-agent') || '')) {
       const p = countClick(st, code).catch(() => {});
       if (context?.waitUntil) context.waitUntil(p); else await p;
-      // Android 的 Threads／Instagram：回傳頁面，由 bridge.js 以 intent 開啟蝦皮 APP
-      const it = IN_APP_ANDROID(req.headers.get('user-agent') || '') ? intentUrl(rec.dest) : '';
+      // Android 的 Threads／Instagram：蝦皮連結回傳頁面，由 bridge.js 以 intent 開啟蝦皮 APP（酷澎直接轉址）
+      const it = isShopeeDest(rec.dest) && IN_APP_ANDROID(req.headers.get('user-agent') || '') ? intentUrl(rec.dest) : '';
       if (it) return new Response(page(rec, u.origin, '', it), { headers: { ...PAGE_HEADERS, 'Cache-Control': 'no-store' } });
       // 其他真人：伺服器直接轉址到分潤連結，不先顯示本站頁面
       return new Response(null, { status: 302, headers: { Location: rec.dest, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
@@ -132,7 +136,7 @@ async function handle(req, context) {
 
   if (b.action === 'save') {
     const dest = clean(b.dest, 2000), title = clean(b.title, 80), desc = clean(b.desc, 300);
-    if (!okDest(dest)) return json(400, { ok: false, error: '橋接頁只支援蝦皮的連結（shopee／shp.ee）' });
+    if (!okDest(dest)) return json(400, { ok: false, error: '橋接頁只支援蝦皮或酷澎的連結（shopee／shp.ee／coupang）' });
     if (!title) return json(400, { ok: false, error: '請填寫標題' });
     const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ''));
     if (!m) return json(400, { ok: false, error: '預覽圖格式不符' });
@@ -173,7 +177,7 @@ async function handle(req, context) {
     return json(200, { ok: true, code: c, at, slug });
   }
   if (b.action === 'hide') {
-    // 從點擊統計移除（只隱藏統計卡片；橋接頁本身永久有效，連結照常導向蝦皮）
+    // 從點擊統計移除（只隱藏統計卡片；橋接頁本身永久有效，連結照常導向分潤連結）
     if (!CODE_RE.test(b.code || '')) return json(400, { ok: false, error: '代碼不正確' });
     const rec = await st.get(`b/${b.code}`, { type: 'json' });
     if (!rec) return json(404, { ok: false, error: '找不到這個橋接頁' });

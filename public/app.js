@@ -474,7 +474,7 @@ function renderAnalyze(j, p) {
 // 把 AI 文案結果存到商品上（單件與批次共用），回傳顯示用的 HTML
 // 話題若是 AI 依這件商品挑的，把切入角度一起交給寫文案的 AI，避免兩次判斷不一致
 const trendAngle = (trend) => { const d = $('#dlg'); return trend && d?._trendAuto === trend && d._trendWhyFor === trend ? d._trendWhy || '' : ''; };
-const copyReq = (i, want, fest, trend = trendVal()) => ({ ...copyReq0(i, want, fest), wantTrend: !!trend, trend, trendAngle: trendAngle(trend) });
+const copyReq = (i, want, fest, trend = trendVal()) => ({ ...copyReq0(i, want, fest), mall: mallOf(i.aff), wantTrend: !!trend, trend, trendAngle: trendAngle(trend) });
 const copyReq0 = (i, want, fest) => isShop(i) ? { kind: 'shop', name: i.name, platform: 'fb', wantFest: want && !!fest, festival: fest } : i.manual ? { name: i.name, category: i.category === '未分類' ? '' : i.category, price: num(i.price) || undefined, platform: i.platform, wantFest: want && !!fest, festival: fest } : ({ name: i.name, category: i.category, price: num(i.price), platform: i.platform, format: i.format, scores: scoreOf(i).v, total: i.total, grade: i.grade, wantFest: want && !!fest, festival: fest });
 function applyCopy(i, j, want, fest) {
   const html = renderAnalyze(j, i);
@@ -540,7 +540,7 @@ function trendInit(ctx) { const d = $('#dlg'); d._trendFor = ctx || null; d._tre
 function trendCtx() {
   const d = $('#dlg'); if (d._trendFor) return d._trendFor;
   const name = ($('#shopName')?.value || '').trim(); if (!name) return null;
-  return { name, category: ($('#addCat')?.value || '').trim(), kind: d._addKind === 'shop' ? 'shop' : 'item' };
+  return { name, category: ($('#addCat')?.value || '').trim(), kind: d._addKind === 'shop' ? 'shop' : 'item', mall: mallOf($('#shopUrl')?.value.trim()) };
 }
 async function trendSuggest() {
   const d = $('#dlg'), inp = $('#trendText'), note = $('#trendAutoNote'), topics = d._trendTopics;
@@ -698,11 +698,15 @@ function shopDlg(kind) {
 function dropShops(ids) { items = items.filter((x) => !ids.has(x.id)); for (const id of ids) pubPicked.delete(id); }
 
 
-/* ========== 橋接頁（Threads 等平台的預覽卡片；真人點進來立刻轉到蝦皮） ==========
+/* ========== 橋接頁（Threads 等平台的預覽卡片；真人點進來立刻轉到蝦皮／酷澎分潤連結） ==========
  * i.bridge：{ code, at, title, head, sub, desc, style, photo, photoOnly, fit, slug }；網址為 /<slug> 或 /s/<code>，建立後永久有效（沒有停用）
  */
 const SHOPEE_HOST = /(^|\.)shopee\.(tw|com|sg|ph|vn|com\.my|co\.th|co\.id|com\.br|com\.mx|com\.co|cl)$|^(shp\.ee|shope\.ee)$/i;
-const okDest = (u) => { try { const x = new URL(String(u)); return (x.protocol === 'https:' || x.protocol === 'http:') && SHOPEE_HOST.test(x.hostname); } catch { return false; } };
+const COUPANG_HOST = /(^|\.)coupang\.com$|^coupa\.ng$/i;
+const destHost = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' || x.protocol === 'http:' ? x.hostname : ''; } catch { return ''; } };
+const okDest = (u) => { const h = destHost(u); return !!h && (SHOPEE_HOST.test(h) || COUPANG_HOST.test(h)); };
+// 分潤連結屬於哪個平台（只把平台名稱給 AI，連結本身不送出）
+const mallOf = (u) => (COUPANG_HOST.test(destHost(u)) ? 'coupang' : 'shopee');
 // 自訂網址（中文標題）：只留中英文、數字與 -，空白轉 -，最多 30 字；不能跟 8 碼代碼同格式
 const slugify = (s) => [...String(s || '').normalize('NFC').toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}-]+/gu, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '')].slice(0, 30).join('').replace(/-+$/, '');
 const bridgeUrl = (i) => (!i?.bridge?.code ? '' : i.bridge.slug ? `${location.origin}/${i.bridge.slug}` : `${location.origin}/s/${i.bridge.code}`);
@@ -721,7 +725,7 @@ async function bridgeApi(body, btn) {
   } catch (e) { if (e instanceof TypeError) e.message = '無法連線到伺服器（本機直接開檔沒有後端，請用 netlify dev 或部署後使用）'; throw e; }
   finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
 }
-// 卡片上的橋接頁區塊（只支援蝦皮連結）
+// 卡片上的橋接頁區塊（支援蝦皮、酷澎連結）
 function bridgeHtml(i) {
   if (!okDest(i.aff)) return '';
   const id = esc(i.id);
@@ -1158,7 +1162,7 @@ async function brSave(b) {
   const d = $('#dlg'), title = $('#brTitle').value.trim(), head = $('#brHead').value.trim(), sub = $('#brSub').value.trim(), desc = $('#brDesc').value.trim();
   const style = $('input[name="brSty"]:checked')?.value || 'classic', photoOnly = !!d._brImg && $('#brPhotoOnly').checked;
   const slug = slugify(head) || slugify(title);   // 橋接網址＝圖上大字（重複時伺服器自動加 -2）
-  const err = !title ? '請填寫預覽卡片標題' : !head && !photoOnly ? '請填寫圖上大字' : !okDest(i.aff) ? '橋接頁只支援蝦皮的連結（shopee／shp.ee）' : '';
+  const err = !title ? '請填寫預覽卡片標題' : !head && !photoOnly ? '請填寫圖上大字' : !okDest(i.aff) ? '橋接頁只支援蝦皮或酷澎的連結（shopee／shp.ee／coupang）' : '';
   const e = $('#brErr'); e.textContent = err; e.hidden = !err; if (err) return;
   const fit = $('input[name="brFit"]:checked')?.value === 'cover' ? 'cover' : 'contain';
   const cv = $('#brCv'); const showName = $('#brShowName').checked;
@@ -1505,7 +1509,7 @@ const ACT = {
       ${festForm()}
       <div class="btns"><button type="button" class="pri" data-act="genCopy" data-id="${esc(i.id)}">開始產生文案</button><button type="button" class="ghost" data-act="closeDlg">取消</button></div>
       <div id="dlgOut"></div>`;
-    if (!d.open) d.showModal(); trendInit({ name: i.name, category: isShop(i) ? '' : (i.category || ''), kind: isShop(i) ? 'shop' : 'item' });
+    if (!d.open) d.showModal(); trendInit({ name: i.name, category: isShop(i) ? '' : (i.category || ''), kind: isShop(i) ? 'shop' : 'item', mall: mallOf(i.aff) });
   },
   // 第二步：依節慶設定呼叫 AI，結果顯示在同一個視窗
   async genCopy(b) {
@@ -1703,7 +1707,7 @@ const ACT = {
     renderStats(false);
   },
   async statDel(b) {
-    if (!confirm(`從點擊統計刪除「${b.dataset.n}」？\n\n只會移除這張統計卡片，已經貼出去的橋接網址仍會繼續導向蝦皮。之後在商品或賣場卡片重新按「建立橋接頁」或「編輯預覽圖」，它會再出現在統計裡。`)) return;
+    if (!confirm(`從點擊統計刪除「${b.dataset.n}」？\n\n只會移除這張統計卡片，已經貼出去的橋接網址仍會繼續導向分潤連結。之後在商品或賣場卡片重新按「建立橋接頁」或「編輯預覽圖」，它會再出現在統計裡。`)) return;
     try { await bridgeApi({ action: 'hide', code: b.dataset.c }, b); toast('已從點擊統計刪除'); renderStats(); } catch (e) { toast(e.message); }
   },
   // 新增賣場
