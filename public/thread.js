@@ -40,10 +40,11 @@ const thTxt = (o) => (o.n ? `${CIRC[o.n] || o.n} ${o.t}` : o.t);
 function thRect(x, W, H, o) {
   const [y0, x0, y1, x1] = o.box.map((v) => Math.min(1000, Math.max(0, v)) / 1000);
   const bw = Math.max(0.05, x1 - x0) * W, bh = Math.max(0.03, y1 - y0) * H, cx = (x0 + x1) / 2 * W, cy = (y0 + y1) / 2 * H;
-  let fs = Math.min(Math.max(bh * 0.62, W * 0.058), W * 0.1);
+  const sc = Math.min(4, Math.max(0.3, +o.s || 1));   // 使用者縮放倍率
+  let fs = Math.min(Math.max(bh * 0.62, W * 0.058), W * 0.1) * sc;
   const font = (n) => `900 ${n}px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif`;
   x.font = font(fs); let tw = x.measureText(thTxt(o)).width;
-  const maxW = Math.min(W * 0.92, Math.max(bw, W * 0.45));
+  const maxW = Math.min(W * 0.96, Math.max(bw, W * 0.45) * sc);
   if (tw + fs * 0.9 > maxW) { fs *= maxW / (tw + fs * 0.9); x.font = font(fs); tw = x.measureText(thTxt(o)).width; }
   const pad = fs * 0.45, rw = tw + pad * 2, rh = fs * 1.45;
   const rx = Math.min(Math.max(cx - rw / 2, 4), W - rw - 4), ry = Math.min(Math.max(cy - rh / 2, 4), H - rh - 4);
@@ -122,12 +123,18 @@ function thSnap(k, tg) {
   if (!best) return tg;
   const a = best.a; return [a.y0 / gh * 1000, a.x0 / gw * 1000, (a.y1 + 1) / gh * 1000, (a.x1 + 1) / gw * 1000].map((v) => Math.round(v));
 }
-function thRender(cv, k, p) {
+function thRender(cv, k, p, ui) {
   const src = th.imgs[k].post; cv.width = src.width; cv.height = src.height;
   const x = cv.getContext('2d'); x.drawImage(src, 0, 0);
   for (const o of p.ov) if (o.tg && o.n && o.t.trim()) thArrow(x, cv.width, cv.height, o);
   for (const o of p.ov) if (o.tg && o.n) thTarget(x, cv.width, cv.height, o);
   const hit = []; for (const o of p.ov) if (o.t.trim()) hit.push(thLabel(x, cv.width, cv.height, o)); else hit.push(null);
+  // 編輯畫面才畫：虛線外框＋右下角縮放點（下載的圖不會有）
+  if (ui) for (const h of hit) if (h) {
+    h.r = 11 * ui;
+    x.save(); x.setLineDash([h.r * 0.6, h.r * 0.5]); x.lineWidth = Math.max(1.5, cv.width * 0.002); x.strokeStyle = 'rgba(15,23,42,.65)'; x.strokeRect(h.x - 3, h.y - 3, h.w + 6, h.h + 6); x.setLineDash([]);
+    x.beginPath(); x.arc(h.x + h.w, h.y + h.h, h.r, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.lineWidth = Math.max(2, h.r * 0.28); x.strokeStyle = '#0f172a'; x.stroke(); x.restore();
+  }
   return hit;
 }
 // 自動避開原本的文字：把圖縮小算「細節量」（文字、線條的邊緣多），在 AI 給的位置附近找最乾淨、又不和其他標註重疊的地方
@@ -166,7 +173,7 @@ function thAvoid(k, p) {
 }
 function thDraw(k) {
   const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k), cv = $(`#thCv${k}`); if (!p || !cv || !th.imgs[k]) return;
-  th.imgs[k].hit = thRender(cv, k, p);
+  th.imgs[k].hit = thRender(cv, k, p, Math.max(1, th.imgs[k].post.width / (cv.clientWidth || th.imgs[k].post.width)));
 }
 
 /* ---------- 畫面 ---------- */
@@ -192,13 +199,13 @@ function renderThread() {
 function thPicsHtml(i) {
   if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>${i.bridge?.photo ? '<img class="th-img" id="thImg" alt="封面圖">' : ''}`;
   const pics = thPics(i); let n = 0;
-  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動位置。</p><div class="th-pics">${pics.map((p) => {
+  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。白點與虛線只在這裡顯示，下載的圖不會有。</p><div class="th-pics">${pics.map((p) => {
     const no = p.use ? ++n : 0;
     return `<div class="th-pic${p.use ? '' : ' off'}">
       <label class="th-use"><input type="checkbox" data-thuse="${p.k}"${p.use ? ' checked' : ''}> ${p.use ? `第 ${no} 張` : '不發這張'}<span class="muted">（圖 ${p.k + 1}）</span></label>
       ${p.reason && !p.use ? `<p class="muted sm">${esc(p.reason)}</p>` : ''}${p.use && p.failed && !p.ov.length ? '<p class="muted sm">這張自動加字失敗，可按「＋加文字」自己加。</p>' : ''}
       <canvas class="th-cv" id="thCv${p.k}" data-k="${p.k}"></canvas>
-      <div class="th-ovs">${p.ov.map((o, j) => `<div class="th-ov">${o.n ? `<span class="th-stepn" title="領券步驟">步驟${CIRC[o.n] || o.n}</span>` : ''}<input data-thov="${p.k}:${j}" maxlength="20" value="${esc(o.t)}" aria-label="標註文字"><select data-thc="${p.k}:${j}" aria-label="顏色">${Object.entries(TH_COLORS).map(([c, v]) => `<option value="${c}"${o.c === c ? ' selected' : ''}>${v[2]}</option>`).join('')}</select><button type="button" data-act="thOvDel" data-k="${p.k}" data-j="${j}" aria-label="刪除這段文字">✕</button></div>`).join('')}</div>
+      <div class="th-ovs">${p.ov.map((o, j) => `<div class="th-ov">${o.n ? `<span class="th-stepn" title="領券步驟">步驟${CIRC[o.n] || o.n}</span>` : ''}<input data-thov="${p.k}:${j}" maxlength="20" value="${esc(o.t)}" aria-label="標註文字"><select data-thc="${p.k}:${j}" aria-label="顏色">${Object.entries(TH_COLORS).map(([c, v]) => `<option value="${c}"${o.c === c ? ' selected' : ''}>${v[2]}</option>`).join('')}</select><button type="button" class="th-sz" data-act="thOvSz" data-k="${p.k}" data-j="${j}" data-d="0.87" aria-label="縮小文字" title="縮小">A－</button><button type="button" class="th-sz" data-act="thOvSz" data-k="${p.k}" data-j="${j}" data-d="1.15" aria-label="放大文字" title="放大">A＋</button><button type="button" data-act="thOvDel" data-k="${p.k}" data-j="${j}" aria-label="刪除這段文字">✕</button></div>`).join('')}</div>
       <div class="acts"><button type="button" data-act="thOvAdd" data-k="${p.k}">＋加文字</button><button type="button" data-act="thDlOne" data-k="${p.k}">下載這張</button></div>
     </div>`;
   }).join('')}</div>
@@ -350,6 +357,7 @@ Object.assign(ACT, {
   thCopyTags(b) { const t = thItem()?.thread?.tags; if (t?.length) copy(t.join(' '), b); },
   thCopyUrl(b) { const i = thItem(); if (i) copy(bridgeShareUrl(i), b); },
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
+  thOvSz(b) { const { k, o } = thP(`${b.dataset.k}:${b.dataset.j}`); if (!o) return; o.s = Math.round(Math.min(4, Math.max(0.3, (+o.s || 1) * +b.dataset.d)) * 100) / 100; save.i(); thDraw(k); },
   thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
   thDlOne(b) { if (thHas(thItem())) thSave(b, +b.dataset.k); },
   async thDlAll() {
@@ -373,18 +381,26 @@ document.addEventListener('input', (e) => {
 });
 // 在圖上拖曳標註文字
 const thPt = (cv, e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+// 在圖上拖曳標註文字：按住文字＝移動；按住右下角白點＝放大縮小
+const thHitAt = (k, q) => {
+  const hit = th.imgs[k]?.hit || [];
+  for (let j = hit.length - 1; j >= 0; j--) { const h = hit[j]; if (h && Math.hypot(q.x - (h.x + h.w), q.y - (h.y + h.h)) <= h.r * 1.8) return { j, mode: 'size', h }; }
+  for (let j = hit.length - 1; j >= 0; j--) { const h = hit[j]; if (h && q.x >= h.x && q.x <= h.x + h.w && q.y >= h.y && q.y <= h.y + h.h) return { j, mode: 'move', h }; }
+  return null;
+};
 document.addEventListener('pointerdown', (e) => {
   const cv = e.target.closest?.('.th-cv'); if (!cv) return;
-  const k = +cv.dataset.k, hit = th.imgs[k]?.hit || [], q = thPt(cv, e);
-  for (let j = hit.length - 1; j >= 0; j--) {
-    const h = hit[j]; if (!h || q.x < h.x || q.x > h.x + h.w || q.y < h.y || q.y > h.y + h.h) continue;
-    const p = thItem()?.thread?.pics?.find((z) => z.k === k), o = p?.ov[j]; if (!o) return;
-    th.drag = { cv, k, o, sx: q.x, sy: q.y, box: o.box.slice() }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return;
-  }
+  const k = +cv.dataset.k, q = thPt(cv, e), f = thHitAt(k, q); if (!f) return;
+  const o = thItem()?.thread?.pics?.find((z) => z.k === k)?.ov[f.j]; if (!o) return;
+  const c = { x: f.h.x + f.h.w / 2, y: f.h.y + f.h.h / 2 };
+  th.drag = { cv, k, o, mode: f.mode, sx: q.x, sy: q.y, box: o.box.slice(), c, d0: Math.max(8, Math.hypot(q.x - c.x, q.y - c.y)), s0: +o.s || 1 };
+  cv.setPointerCapture(e.pointerId); e.preventDefault();
 });
 document.addEventListener('pointermove', (e) => {
-  const d = th.drag; if (!d) return;
+  const d = th.drag;
+  if (!d) { const cv = e.target.closest?.('.th-cv'); if (cv) { const f = thHitAt(+cv.dataset.k, thPt(cv, e)); cv.style.cursor = !f ? 'default' : f.mode === 'size' ? 'nwse-resize' : 'move'; } return; }
   const q = thPt(d.cv, e), cl = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  if (d.mode === 'size') { d.o.s = Math.round(cl(d.s0 * Math.hypot(q.x - d.c.x, q.y - d.c.y) / d.d0, 0.3, 4) * 100) / 100; thDraw(d.k); return; }
   const dx = cl((q.x - d.sx) / d.cv.width * 1000, -d.box[1], 1000 - d.box[3]), dy = cl((q.y - d.sy) / d.cv.height * 1000, -d.box[0], 1000 - d.box[2]);
   d.o.box = [d.box[0] + dy, d.box[1] + dx, d.box[2] + dy, d.box[3] + dx].map((v) => Math.round(v)); thDraw(d.k);
 });
