@@ -302,12 +302,20 @@ Object.assign(ACT, {
       // 貼文與每張圖的重點標註文字同時產生（分開呼叫，每次都不會超過伺服器時間上限）；標註失敗不影響貼文
       const mark = (im) => ai('thread_marks', { images: [im] }).then((r) => { const v = r.json || looseJSON(r.text); if (!v) throw new Error('bad'); return v; });
       const marks = images.map((im) => mark(im).catch(() => mark(im)).catch(() => ({ failed: true })));   // 失敗重試一次
-      const post = () => ai('thread_post', { note, mall: mallOf(url), images }, b);
+      // 取出兩則貼文：容許備用模型把文字直接放在 post1／post2、或用其他常見欄位名稱
+      const norm = (v) => { if (!v || typeof v !== 'object') return null; const t = (x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : typeof x?.content === 'string' ? x.content : '');
+        const p1 = t(v.post1) || t(v.post_1) || t(v.first) || t(Array.isArray(v.posts) ? v.posts[0] : ''), p2 = t(v.post2) || t(v.post_2) || t(v.second) || t(Array.isArray(v.posts) ? v.posts[1] : '');
+        return p1.trim() && p2.trim() ? { ...v, post1: { text: p1 }, post2: { text: p2 } } : null; };
+      // 格式不對或逾時（504）就自動再產生一次（AI 忙碌時會改用較弱的備用模型，偶爾格式不完整）
+      const post = async (retry = true) => {
+        try { const r = await ai('thread_post', { note, mall: mallOf(url), images }, b), v = norm(r.json || looseJSON(r.text)); if (v) return v; if (!retry) return null; }
+        catch (e) { if (e.status !== 504 || !retry) throw e; }
+        out.innerHTML = '<div class="card loading">AI 回應不完整，自動重新產生中…</div>'; return post(false);
+      };
       // AI 偶爾卡住逾時（504）：自動再試一次
-      const [j, ...mk] = await Promise.all([post().catch((e) => { if (e.status !== 504) throw e; out.innerHTML = '<div class="card loading">AI 回應較慢，自動重試中…</div>'; return post(); }), ...marks]);
-      o = j.json || looseJSON(j.text);
-      if (o) o._marks = mk;
-      if (!o || typeof o.post1?.text !== 'string' || !o.post1.text.trim() || typeof o.post2?.text !== 'string') throw new Error('AI 回傳的格式有誤，請再按一次「產生串文」');
+      const [v, ...mk] = await Promise.all([post(), ...marks]);
+      o = v; if (!o) throw new Error('AI 目前比較忙，回傳的格式不完整（已自動重試一次），請稍等一下再按「產生串文」');
+      o._marks = mk;
     } catch (e) { showErr(out, e); return; }
     const str = (v, n) => String(v ?? '').trim().slice(0, n), arr = (a) => (Array.isArray(a) ? a : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 12);
     const pics = thPicsFrom(o, th.imgs.length);
