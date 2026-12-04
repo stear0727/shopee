@@ -513,3 +513,52 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-bar.has{opacity:1;background:var(--acc)}
 .cp-v{font-size:.6875rem;color:var(--mut);line-height:1.2}
 .cp-d{font-size:.6875rem;color:var(--mut);margin-top:2px}
+
+/* ===== 手機版優化 ===== */
+.side .lb-s{display:none}
+@media (max-width:1023px){
+  /* 底部選單：9 個項目，手機用兩個字的短名稱，不換行 */
+  .side a{min-width:0;padding:0 1px;font-size:.6875rem;white-space:nowrap}
+  .side .lb{display:none}
+  .side .lb-s{display:block}
+  .side .ic{font-size:1.15rem}
+}
+@media (max-width:767px){
+  /* 分類／等級／日期範圍按鈕：一列、可左右滑 */
+  .cat-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .cat-tabs::-webkit-scrollbar{display:none}
+  .cat-tabs>*{flex:none}
+  /* 蝦皮商品：匯入說明收起來，只留按鈕 */
+  #v-list .imp-list{display:none}
+  #v-list .card h2{font-size:1rem;margin-bottom:8px}
+  .toolbar{gap:6px}
+  .toolbar button{min-height:36px;padding:0 10px;font-size:.8125rem}
+  /* 酷澎商品卡片：左圖右文，卡片不會太長 */
+  .cp-pc{display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:12px;row-gap:4px;align-items:start}
+  .cp-pc>*{grid-column:2}
+  .cp-pc .cp-img{grid-column:1;grid-row:1/4;width:96px}
+  .cp-pc .acts{grid-column:1/-1}
+  .cp-pc h3{font-size:.95rem}
+  .cp-pc .price{font-size:1.2rem}
+  /* 表單：開始／結束日期並排 */
+  .cp-form label{flex:1 1 140px}
+  .cp-form label.grow{flex:1 1 0;min-width:0}
+  #cpsearchBody .cp-form label:not(.grow){flex:1 1 100%}
+  /* 點擊統計：圖表塞進螢幕寬度，日期只標每 5 天 */
+  .cp-chart{gap:2px;overflow-x:hidden}
+  .cp-col{flex:1 1 0;min-width:0}
+  .cp-v{display:none}
+  .cp-d{visibility:hidden}
+  .cp-col:nth-child(5n+1) .cp-d,.cp-col:last-child .cp-d{visibility:visible}
+  .cp-tiles{grid-template-columns:repeat(3,1fr);gap:8px}
+  .cp-tile{padding:10px 12px}
+  .cp-tile b{font-size:1.05rem}
+  #cprepOut th,#cprepOut td{white-space:nowrap}
+  #cprepOut td:first-child{white-space:normal;min-width:7em}
+}
+@media (max-width:767px){
+  .cp-pc:not(:has(.cp-img)){display:flex}
+  #statsBody .cp-form label{flex:1 1 0;min-width:0}
+  #statsBody .cp-form input[type=date]{width:100%;min-width:0}
+  #statsBody .cp-form>button{flex:1 1 100%}
+}
