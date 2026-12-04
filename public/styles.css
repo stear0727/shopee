@@ -562,3 +562,14 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
   #statsBody .cp-form input[type=date]{width:100%;min-width:0}
   #statsBody .cp-form>button{flex:1 1 100%}
 }
+
+/* 點擊統計：表格／卡片切換 */
+.cp-h2{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cp-h2 .cp-view{margin:0}
+.cp-view button{min-height:34px;padding:0 14px;font-size:.875rem}
+.cp-sc h3{flex:1 1 auto;min-width:0}
+.cp-sc-big{font-size:1.15rem;color:var(--acc)}
+.cp-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px 10px;margin:4px 0 0}
+.cp-kv div{min-width:0}
+.cp-kv dt{font-size:.75rem;color:var(--mut)}
+.cp-kv dd{margin:0;font-weight:600}
