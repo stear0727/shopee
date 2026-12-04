@@ -7,7 +7,11 @@
  * 產生後會建立（或沿用同一個分潤連結的）商品紀錄，橋接頁存在該商品上。
  */
 const TH_MAX = 4;
-const th = { imgs: [], for: '', drag: null };   // imgs：[{ name, ai, br, post, hit }]：給 AI（長邊 1024）、橋接預覽圖（1200）、要發的圖（2048）
+// 圖片編輯也給「趨勢貼文」頁共用：兩頁各自有一組圖片與目前的貼文紀錄，依目前頁面切換
+const TH_CTX = { thread: { imgs: [], for: '' }, trend: { imgs: [], for: '' } };
+const thCtx = () => (location.hash === '#trend' ? 'trend' : 'thread');
+// imgs：[{ name, ai, br, post, hit }]：給 AI（長邊 1024）、預覽圖（1200）、要發的圖（2048）
+const th = { get imgs() { return TH_CTX[thCtx()].imgs; }, set imgs(v) { TH_CTX[thCtx()].imgs = v; }, get for() { return TH_CTX[thCtx()].for; }, set for(v) { TH_CTX[thCtx()].for = v; }, drag: null };
 const TOKEN = '{{BRIDGE_URL}}';
 const TH_COLORS = { red: ['#e11d48', '#ffffff', '紅底白字'], yellow: ['#facc15', '#111111', '黃底黑字'], white: ['#ffffff', '#e11d48', '白底紅字'], black: ['#111111', '#fde047', '黑底黃字'] };
 
@@ -17,7 +21,7 @@ function thCanvas(im, max) {
   const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height);
   return cv;
 }
-const thItem = () => items.find((x) => x.id === store.get('thLast', ''));
+const thItem = () => items.find((x) => x.id === store.get(thCtx() === 'trend' ? 'trLast' : 'thLast', ''));
 const thMall = (i) => (mallOf(i?.aff) === 'coupang' ? '酷澎' : '蝦皮');
 const thDisc = (i) => `本篇含${thMall(i)}分潤連結`;
 const thHas = (i) => th.for === i?.id && th.imgs.length > 0;   // 這次開啟頁面時選的圖片還在記憶體裡
@@ -179,6 +183,7 @@ function thDraw(k) {
 /* ---------- 畫面 ---------- */
 function renderThread() {
   const el = $('#thBody'); if (!el) return;
+  const tp = $('#trPics'); if (tp) tp.innerHTML = '';   // 趨勢貼文頁的圖片編輯區先清掉，避免畫布重複
   const keep = { url: $('#thUrl')?.value ?? '', note: $('#thNote')?.value ?? '' };
   el.innerHTML = `<div class="card th-form">
     <label>分潤連結（蝦皮或酷澎）<input id="thUrl" type="url" maxlength="2000" placeholder="https://s.shopee.tw/… 或 https://link.coupang.com/…" value="${esc(keep.url)}"></label>
@@ -193,7 +198,7 @@ function renderThread() {
     <div class="acts"><button type="button" class="pri" id="thGoBtn" data-act="thGo">產生串文</button></div>
   </div>
   <div id="thOut">${thOutHtml()}</div>`;
-  $$('.th-thumbs img').forEach((im) => { im.src = th.imgs[+im.dataset.k].ai.toDataURL('image/jpeg', 0.7); });
+  $$('#thBody .th-thumbs img[data-k]').forEach((im) => { im.src = th.imgs[+im.dataset.k].ai.toDataURL('image/jpeg', 0.7); });
   thFill();
 }
 function thPicsHtml(i) {
@@ -244,10 +249,10 @@ function thFill() {
   const r = $('#thReply'); if (r) r.value = thPost2(i);
   if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
 }
-const thRedrawOut = () => { const y = window.scrollY; $('#thOut').innerHTML = thOutHtml(); thFill(); window.scrollTo(0, y); };
+const thRedrawOut = () => { if (thCtx() === 'trend') return trRedrawPics(); const y = window.scrollY; $('#thOut').innerHTML = thOutHtml(); thFill(); window.scrollTo(0, y); };
 
 function thLoad(files) {
-  const e = $('#thPhotoErr'), bad = (m) => { e.textContent = m; e.hidden = false; };
+  const e = $(thCtx() === 'trend' ? '#trPhotoErr' : '#thPhotoErr'), bad = (m) => { e.textContent = m; e.hidden = false; };
   const list = [...(files || [])].filter((f) => /^image\//.test(f.type));
   if (!list.length) return bad('請選擇圖片檔');
   if (list.some((f) => f.size > 20e6)) return bad('有圖片太大（每張上限 20MB）');
@@ -257,7 +262,7 @@ function thLoad(files) {
     im.onerror = () => { URL.revokeObjectURL(url); no(new Error(f.name)); };
     im.src = url;
   }))).then((arr) => {
-    th.imgs = arr; th.for = ''; renderThread();
+    th.imgs = arr; th.for = ''; if (thCtx() === 'trend') trRender(); else renderThread();
     if (list.length > TH_MAX) toast(`最多 ${TH_MAX} 張，只用前 ${TH_MAX} 張`);
   }).catch((er) => bad(`「${er.message}」讀不出來，請換一張（建議 JPG／PNG）`));
 }
@@ -280,6 +285,13 @@ function thPicsFrom(o, n) {
       ov.push({ t: String(v.text).replace(/\s+/g, ' ').trim().slice(0, 12), box, c: 'red', n: Number.isInteger(+v.n) && +v.n > 0 && +v.n < 6 ? +v.n : j + 1, tg });
     });
     return { k, use: g.use !== false, order: Number.isFinite(num(g.order)) ? num(g.order) : 99 + k, reason: String(g.reason ?? '').trim().slice(0, 120), ov, failed: !!m?.failed };
+  });
+}
+// 標註位置校正：步驟框對齊按鈕、文字避開原本的字
+function thPrep(pics) {
+  pics.forEach((p) => {
+    for (const o of p.ov) if (o.tg) { try { const t = thSnap(p.k, o.tg), dy = (t[0] + t[2] - o.tg[0] - o.tg[2]) / 2, dx = (t[1] + t[3] - o.tg[1] - o.tg[3]) / 2; o.tg = t; o.box = o.box.map((v, z) => Math.round(v + (z % 2 ? dx : dy))); } catch { /* 用 AI 給的位置 */ } }
+    try { thAvoid(p.k, p); } catch { /* 找不到更好位置就用 AI 給的 */ }
   });
 }
 function thSave(b, k) {
@@ -331,10 +343,7 @@ Object.assign(ACT, {
     let i = items.find((x) => x.aff === url && !isShop(x));
     if (!i) { i = { id: 'man_' + uid(), manual: true, name, price: 0, category: '未分類', aff: url, shop: '', platform: 'threads', status: 'todo', queuedAt: now, createdAt: now, note: '' }; items.push(i); }
     i.thread = { template: o.template === 'C' ? 'C' : 'A', post1: str(o.post1.text, 1500), post2: str(o.post2.text, 800), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
-    pics.forEach((p) => {
-      for (const o of p.ov) if (o.tg) { try { const t = thSnap(p.k, o.tg), dy = (t[0] + t[2] - o.tg[0] - o.tg[2]) / 2, dx = (t[1] + t[3] - o.tg[1] - o.tg[3]) / 2; o.tg = t; o.box = o.box.map((v, z) => Math.round(v + (z % 2 ? dx : dy))); } catch { /* 用 AI 給的位置 */ } }
-      try { thAvoid(p.k, p); } catch { /* 找不到更好位置就用 AI 給的 */ }
-    });
+    thPrep(pics);
     setStatus(i, 'copy'); i.aiAt = now;
     store.set('thLast', i.id); th.for = i.id; save.i();
     toast('串文與圖片都產生好了');
@@ -359,7 +368,7 @@ Object.assign(ACT, {
 const thP = (s) => { const [k, j] = String(s).split(':').map(Number); const p = thItem()?.thread?.pics?.find((q) => q.k === k); return { k, j, p, o: p?.ov[j] }; };
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.id === 'thPhoto') thLoad(t.files);
+  if (t.id === 'thPhoto' || t.id === 'trPhoto') thLoad(t.files);
   else if (t.dataset.thc) { const { k, o } = thP(t.dataset.thc); if (o) { o.c = t.value; save.i(); thDraw(k); } }
   else if (t.dataset.thuse) { const p = thItem()?.thread?.pics?.find((q) => q.k === +t.dataset.thuse); if (p) { p.use = t.checked; if (t.checked && p.order > 90) p.order = 90; save.i(); thRedrawOut(); } }
 });

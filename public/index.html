@@ -13,6 +13,7 @@
 <script src="video.js" defer></script>
 <script src="thread.js" defer></script>
 <script src="coupang.js" defer></script>
+<script src="trend.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
@@ -29,6 +30,7 @@
   <a href="#cpgold" data-v="cpgold" title="酷澎特價"><span class="ic" aria-hidden="true">⚡</span><span class="lb">酷澎特價</span><span class="lb-s" aria-hidden="true">特價</span></a>
   <a href="#cpevent" data-v="cpevent" title="酷澎活動"><span class="ic" aria-hidden="true">🎉</span><span class="lb">酷澎活動</span><span class="lb-s" aria-hidden="true">活動</span></a>
   <a href="#thread" data-v="thread" title="串文發布"><span class="ic" aria-hidden="true">🧵</span><span class="lb">串文發布</span><span class="lb-s" aria-hidden="true">串文</span></a>
+  <a href="#trend" data-v="trend" title="趨勢貼文"><span class="ic" aria-hidden="true">📰</span><span class="lb">趨勢貼文</span><span class="lb-s" aria-hidden="true">趨勢</span></a>
   <a href="#video" data-v="video" title="影片製作"><span class="ic" aria-hidden="true">🎬</span><span class="lb">影片製作</span><span class="lb-s" aria-hidden="true">影片</span></a>
   <a href="#stats" data-v="stats" title="點擊統計"><span class="ic" aria-hidden="true">📊</span><span class="lb">點擊統計</span><span class="lb-s" aria-hidden="true">統計</span></a>
   <a href="#settings" data-v="settings" title="設定"><span class="ic" aria-hidden="true">⚙️</span><span class="lb">設定</span><span class="lb-s" aria-hidden="true">設定</span></a>
@@ -96,6 +98,12 @@
   <h1 tabindex="-1">串文發布</h1>
   <p class="hint">貼上分潤連結、選優惠活動頁／優惠券／商品頁截圖（最多 4 張），AI 依固定的兩段式串文架構產生：① 第一則貼文（鉤子，不放連結）② 要發的圖片 ③ 分潤連結 ④ 第二則串文（說明＋分潤連結＋「本篇含分潤連結」）。分潤連結不會傳給 AI。</p>
   <div id="thBody"></div>
+</section>
+
+<section id="v-trend" class="view" hidden>
+  <h1 tabindex="-1">趨勢貼文</h1>
+  <p class="hint">貼上新聞或趨勢文章的連結，AI 先寫第一則串文（不放連結），再依第一則的內容到酷澎找 1–3 件推薦商品，寫成第二則（推薦商品＋推廣連結）。可以附最多 4 張圖片並加字編輯。推廣連結不會傳給 AI。</p>
+  <div id="trendBody"></div>
 </section>
 
 <section id="v-video" class="view" hidden>
