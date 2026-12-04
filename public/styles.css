@@ -573,3 +573,10 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-kv div{min-width:0}
 .cp-kv dt{font-size:.75rem;color:var(--mut)}
 .cp-kv dd{margin:0;font-weight:600}
+.cp-sc-top{display:flex;align-items:flex-start;gap:10px}
+.cp-sc-img{width:56px;height:56px;object-fit:cover;border-radius:10px;flex:none;background:var(--bg)}
+.cp-sc-t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cp-sc-t h3{font-size:.95rem}
+.cp-sc-no{margin:2px 0 0}
+.cp-none .cp-sc-big,tr.cp-none td{color:var(--mut)}
+.cp-sc-c{display:flex;flex-direction:column;align-items:flex-end;flex:none;line-height:1.2}.cp-sc-c small{font-size:.7rem;color:var(--mut)}

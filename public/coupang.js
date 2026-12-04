@@ -45,7 +45,14 @@ async function cpLink(kind, cid, btn) {
   L[k] = u; store.set('cpLinks', L); return u;
 }
 const cpItem = (pid) => items.find((i) => i.id === `cp_${pid}`);
-const cpFind = (pg, pid) => (cp.res[pg]?.list || []).find((p) => p.id === pid);
+const cpFind = (pg, pid) => (cp.res[pg]?.list || []).find((p) => p.id === pid) || store.get('cpPromo', {})[pid];
+// 記錄推廣過的酷澎商品（複製推廣連結或做串文時），點擊統計會列出這些商品
+function cpPromo(p) {
+  if (!p?.id) return;
+  const M = store.get('cpPromo', {}), o = M[p.id] || {};
+  M[p.id] = { id: p.id, name: p.name || o.name || '', price: p.price ?? o.price ?? 0, img: p.img || o.img || '', first: o.first || new Date().toISOString(), at: new Date().toISOString() };
+  store.set('cpPromo', M);
+}
 
 /* ---------- 商品卡片 ---------- */
 function cpCard(p, pg) {
@@ -150,22 +157,29 @@ function cpChart(r) {
 }
 function cpRepHtml(r) {
   const days = r.days || [], sum = (k) => days.reduce((t, d) => t + num(d[k]), 0);
-  const tiles = [['點擊', fmt(sum('click'))], ['訂單', fmt(sum('order'))], ['取消', fmt(sum('cancel'))], ['業績', `$${fmt(sum('gmv'))}`], ['分潤', `$${fmt(sum('commission'), 1)}`]];
-  const prods = r.prods || [], view = store.get('cpRepView', 'table');
+  const tiles = [['點擊', fmt(sum('click'))], ['訂單', fmt(sum('order'))], ['取消', fmt(sum('cancel'))], ['業績', `$${fmt(sum('gmv'))}`], ['實際佣金', `$${fmt(sum('commission'), 1)}`]];
+  const view = store.get('cpRepView', 'table'), promo = store.get('cpPromo', {});
+  // 報表裡有訂單的商品＋推廣過但這段期間沒訂單的商品（顯示 0）
+  const seen = new Set((r.prods || []).map((p) => String(p.id)));
+  const prods = [...(r.prods || []).map((p) => ({ ...p, img: promo[p.id]?.img || '', price: promo[p.id]?.price, name: p.name || promo[p.id]?.name || '' })),
+    ...Object.values(promo).filter((x) => !seen.has(String(x.id))).sort((x, y) => String(y.at).localeCompare(String(x.at))).map((x) => ({ id: x.id, name: x.name, img: x.img, price: x.price, orders: 0, qty: 0, gmv: 0, comm: 0, rate: 0, none: true }))];
   const rateTxt = (p) => p.fixed ? `固定 $${fmt(p.fixed, 1)}` : `${fmt(p.rate, 1)}%`;
   const kv = (pairs) => `<dl class="cp-kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
-  const prodCards = () => `<div class="cards">${prods.map((p) => `<div class="pc cp-sc"><div class="pc-row"><h3>${esc(p.name)}</h3><b class="cp-sc-big">$${fmt(p.comm, 1)}</b></div>${kv([['訂單', fmt(p.orders)], ['件數', fmt(p.qty)], ['業績', `$${fmt(p.gmv)}`], ['分潤率', rateTxt(p)]])}</div>`).join('')}</div>`;
-  const dayCards = () => `<div class="cards">${days.slice().reverse().map((d) => `<div class="pc cp-sc"><div class="pc-row"><h3>${esc(cpDash(String(d.date)))}</h3><b class="cp-sc-big">$${fmt(num(d.commission), 1)}</b></div>${kv([['曝光', fmt(num(d.impression))], ['點擊', fmt(num(d.click))], ['訂單', fmt(num(d.order))], ['取消', fmt(num(d.cancel))], ['業績', `$${fmt(num(d.gmv))}`]])}</div>`).join('')}</div>`;
+  const prodCards = () => `<div class="cards">${prods.map((p) => `<div class="pc cp-sc${p.none ? ' cp-none' : ''}">
+    <div class="cp-sc-top">${p.img ? `<img class="cp-sc-img" src="${esc(p.img)}" alt="" loading="lazy">` : ''}<div class="cp-sc-t"><h3>${esc(p.name || `商品 ${p.id}`)}</h3>${p.price ? `<span class="muted sm">售價 $${fmt(p.price)}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(p.comm, 1)}</b></span></div>
+    ${p.none ? '<p class="muted sm cp-sc-no">這段期間沒有訂單</p>' : kv([['訂單', fmt(p.orders)], ['件數', fmt(p.qty)], ['業績', `$${fmt(p.gmv)}`], ['分潤率', rateTxt(p)]])}
+    <div class="acts"><button type="button" data-act="cpCopy" data-p="promo" data-id="${esc(p.id)}">複製推廣連結</button><a class="btn-link" href="https://www.tw.coupang.com/products/${esc(p.id)}" target="_blank" rel="noopener noreferrer">商品頁</a></div></div>`).join('')}</div>`;
+  const dayCards = () => `<div class="cards">${days.slice().reverse().map((d) => `<div class="pc cp-sc"><div class="pc-row"><h3>${esc(cpDash(String(d.date)))}</h3><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(num(d.commission), 1)}</b></span></div>${kv([['曝光', fmt(num(d.impression))], ['點擊', fmt(num(d.click))], ['訂單', fmt(num(d.order))], ['取消', fmt(num(d.cancel))], ['業績', `$${fmt(num(d.gmv))}`]])}</div>`).join('')}</div>`;
   const viewTabs = `<div class="tabs cp-view" role="tablist" aria-label="顯示方式">${[['table', '表格'], ['card', '卡片']].map(([k, l]) => `<button type="button" role="tab" data-act="cpRepView" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>`;
   return `<p class="hint">${esc(cpDash(r.a))}～${esc(cpDash(r.b))}｜更新於 ${esc(fmtDT(r.at))}</p>
     <div class="cp-tiles">${tiles.map(([k, v]) => `<div class="card cp-tile"><span class="muted sm">${k}</span><b>${v}</b></div>`).join('')}</div>
     ${cpChart(r)}
-    <div class="cp-h2"><h2>各商品實際分潤</h2>${viewTabs}</div>
-    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>分潤</th></tr></thead><tbody>
-      ${prods.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.fixed ? `固定 $${fmt(p.fixed, 1)}` : `${fmt(p.rate, 1)}%`}</td><td><b>$${fmt(p.comm, 1)}</b></td></tr>`).join('')}
-    </tbody></table></div>` : '<p class="empty">這段期間沒有訂單。</p>'}
+    <div class="cp-h2"><h2>各商品成效</h2>${viewTabs}</div>
+    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th></tr></thead><tbody>
+      ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>$${fmt(p.comm, 1)}</b></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="empty">這段期間沒有訂單，也還沒有推廣過的酷澎商品（在酷澎各頁按「複製推廣連結」或「做串文」後，商品會列在這裡）。</p>'}
     <h2>每日明細</h2>
-    ${days.length && view === 'card' ? dayCards() : days.length ? `<div class="tw"><table><thead><tr><th>日期</th><th>曝光</th><th>點擊</th><th>訂單</th><th>取消</th><th>業績</th><th>分潤</th></tr></thead><tbody>
+    ${days.length && view === 'card' ? dayCards() : days.length ? `<div class="tw"><table><thead><tr><th>日期</th><th>曝光</th><th>點擊</th><th>訂單</th><th>取消</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
       ${days.slice().reverse().map((d) => `<tr><td>${esc(cpDash(String(d.date)))}</td><td>${fmt(num(d.impression))}</td><td>${fmt(num(d.click))}</td><td>${fmt(num(d.order))}</td><td>${fmt(num(d.cancel))}</td><td>$${fmt(num(d.gmv))}</td><td>$${fmt(num(d.commission), 1)}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">這段期間沒有資料。</p>'}`;
 }
@@ -232,8 +246,8 @@ Object.assign(ACT, {
   },
   async cpEvCopy(b) { try { copy(await cpLink('e', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
   async cpEvThread(b) { const ev = (cp.res.events?.list || []).find((x) => x.id === b.dataset.id); try { toThread(await cpLink('e', b.dataset.id, b), ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
-  async cpCopy(b) { try { copy(await cpLink('p', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
-  async cpThread(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { toThread(await cpLink('p', b.dataset.id, b), p ? `商品：${p.name}` : ''); } catch (e) { toast(e.message); } },
+  async cpCopy(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { copy(await cpLink('p', b.dataset.id, b), b); cpPromo(p); } catch (e) { toast(e.message); } },
+  async cpThread(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { const u = await cpLink('p', b.dataset.id, b); cpPromo(p); toThread(u, p ? `商品：${p.name}` : ''); } catch (e) { toast(e.message); } },
   cpRepView(b) {
     store.set('cpRepView', b.dataset.v);
     const o = $('#cprepOut'); if (!o || !cp.res.rep) return;
