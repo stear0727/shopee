@@ -203,22 +203,22 @@ Object.assign(ACT, {
     const pg = b.dataset.p, out = $(`#${pg}Out`), btn = b.tagName ? b : null;
     try {
       if (pg === 'cpbest') {
-        const key = $('#cpBestCat').value, n = +$('#cpBestN').value || 50, c = key.slice(1);
+        const key = b.key || $('#cpBestCat')?.value || 'b1004', n = b.n || +$('#cpBestN')?.value || 50, c = key.slice(1);
         const j = key[0] === 'h' ? await cpApi('hot', { categoryId: c, limit: n }, btn) : await cpApi('best', { categoryId: c, limit: n }, btn);
         const name = key[0] === 'h' ? (cp.res.hotcats?.list || []).find((x) => String(x.id) === c)?.name : CP_BEST[c];
         cp.res.cpbest = { key, n, label: `${key[0] === 'h' ? '熱門分類' : '熱銷排行'}：${name || c}`, at: j.at, list: (j.data || []).map(cpProd).map((p, k) => ({ ...p, rank: p.rank || k + 1 })) };
       } else if (pg === 'cpsearch') {
-        const kw = $('#cpKw').value.trim(); if (!kw) { $('#cpKw').focus(); toast('請輸入關鍵字'); return; }
+        const kw = (b.kw || $('#cpKw')?.value || '').trim(); if (!kw) { if (b.quiet) return; $('#cpKw').focus(); toast('請輸入關鍵字'); return; }
         const j = await cpApi('search', { keyword: kw }, btn);
         cp.res.cpsearch = { kw, label: `搜尋：${kw}`, at: j.at, list: (j.data?.productData || []).map(cpProd).map((p, k) => ({ ...p, rank: p.rank || k + 1 })) };
-        store.set('cpKw', [kw, ...store.get('cpKw', []).filter((x) => x !== kw)].slice(0, 8));
+        if (!b.quiet) store.set('cpKw', [kw, ...store.get('cpKw', []).filter((x) => x !== kw)].slice(0, 8));
       } else if (pg === 'cpgold') {
-        if (out) out.innerHTML = '<div class="card loading">讀取中…</div>';
+        if (out && !b.quiet) out.innerHTML = '<div class="card loading">讀取中…</div>';
         const j = await cpApi('goldbox', {}, btn);
         cp.res.cpgold = { day: cpToday(), label: `每日特價（${cpToday()}）`, at: j.at, list: (j.data || []).map(cpProd) };
       }
-      cpSave(); cpRender(pg);
-    } catch (e) { if (out) cpErr(out, e); }
+      cpSave(); cpRenderSafe(pg, b.quiet);
+    } catch (e) { if (b.quiet) throw e; if (out) cpErr(out, e); }
   },
   cpKwPick(b) { $('#cpKw').value = b.dataset.k; ACT.cpGo({ dataset: { p: 'cpsearch' }, tagName: '' }); },
   async cpHotcats(b, _e, quiet) {
@@ -241,8 +241,8 @@ Object.assign(ACT, {
     try {
       const j = await cpApi('eventProducts', { eventId: eid, limit: 100 }, b);
       cp.res.cpevent = { eid, label: `活動：${ev?.name || eid}`, at: j.at, list: (j.data || []).map(cpProd).map((p, k) => ({ ...p, rank: p.rank || k + 1 })) };
-      cpSave(); cpRender('cpevent'); $('#cpeventOut')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) { if (out) cpErr(out, e); }
+      cpSave(); cpRenderSafe('cpevent', b.quiet); if (!b.quiet) $('#cpeventOut')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { if (b.quiet) throw e; if (out) cpErr(out, e); }
   },
   async cpEvCopy(b) { try { copy(await cpLink('e', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
   async cpEvThread(b) { const ev = (cp.res.events?.list || []).find((x) => x.id === b.dataset.id); try { toThread(await cpLink('e', b.dataset.id, b), ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
@@ -258,6 +258,7 @@ Object.assign(ACT, {
   async cpRep(b, _e, rk) {
     let a = ($('#cpRepA')?.value || '').replace(/-/g, ''), z = ($('#cpRepB')?.value || '').replace(/-/g, '');
     if (rk) [a, z] = cpRangeDates(rk);
+    if (b?.a) [a, z] = [b.a, b.z];
     const out = $('#cprepOut');
     if (!a || !z || a > z) { toast('請選擇正確的日期區間'); return; }
     if ((new Date(cpDash(z)) - new Date(cpDash(a))) / 864e5 > 30) { toast('一次最多查 31 天'); return; }
@@ -280,8 +281,8 @@ Object.assign(ACT, {
       cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods };
       cpSave();
       cpApplyRep(prods);   // 之前加入清單的酷澎商品仍會更新實際成效
-      cpRender('cprep');
-    } catch (e) { if (out) cpErr(out, e); }
+      cpRenderSafe('cprep', b?.quiet);
+    } catch (e) { if (b?.quiet) throw e; if (out) cpErr(out, e); }
   },
 });
 document.addEventListener('change', (e) => {
@@ -294,5 +295,31 @@ document.addEventListener('keydown', (e) => {
 // 已加入的酷澎商品套用目前的預估分潤率
 if (applyCpRate()) save.i();
 for (const k of Object.keys(CP_PAGES)) { VIEWS.push(k); RENDER[k] = () => cpRender(k); }
+
+// 背景更新時，正在輸入的頁面先不重畫（避免打字打到一半被清掉）
+function cpRenderSafe(pg, quiet) {
+  const el = $(pg === 'cprep' ? '#statsBody' : `#${pg}Body`);
+  if (quiet && el?.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return;
+  cpRender(pg);
+}
+// 開啟網站時自動更新一次所有酷澎資料：熱門分類、熱銷排行、每日特價、活動、上次的搜尋與活動商品、分潤報表
+async function cpRefreshAll() {
+  if (cp.autoDone) return; cp.autoDone = true;
+  const q = { tagName: '', quiet: true }, fail = [];
+  const run = async (name, f) => { try { await f(); } catch (e) { fail.push(name); } };
+  cp.repBusy = true;   // 避免點擊統計頁同時自己再查一次
+  try {
+    await run('熱門分類', () => ACT.cpHotcats(null, null, true));
+    await run('熱銷排行', () => ACT.cpGo({ ...q, dataset: { p: 'cpbest' }, key: cp.res.cpbest?.key, n: cp.res.cpbest?.n }));
+    await run('每日特價', () => ACT.cpGo({ ...q, dataset: { p: 'cpgold' } }));
+    await run('活動', () => ACT.cpEvents(null, null, true));
+    if (cp.res.cpsearch?.kw) await run('搜尋', () => ACT.cpGo({ ...q, dataset: { p: 'cpsearch' }, kw: cp.res.cpsearch.kw }));
+    if (cp.res.cpevent?.eid) await run('活動商品', () => ACT.cpEvGo({ ...q, dataset: { id: cp.res.cpevent.eid } }));
+    const r = cp.res.rep;
+    await run('分潤報表', () => (r && r.rk === 'custom' ? ACT.cpRep({ ...q, a: r.a, z: r.b }) : ACT.cpRep(q, null, r?.rk || '30')));
+  } finally { cp.repBusy = false; }
+  toast(fail.length ? `酷澎資料已更新（${fail.join('、')} 更新失敗）` : '酷澎商品與報表已自動更新');
+}
+if (document.readyState === 'complete') setTimeout(cpRefreshAll, 300); else window.addEventListener('load', () => setTimeout(cpRefreshAll, 300));
 // 「點擊統計」改為顯示酷澎報表（橋接頁已停用）
 RENDER.stats = () => cpRender('cprep');
