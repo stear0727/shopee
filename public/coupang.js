@@ -63,10 +63,14 @@ function cpCard(p, pg) {
     </div>
   </article>`;
 }
-function cpList(pg, emptyMsg) {
+// 搜尋結果排序（只在網站上排，不會重新搜尋）
+const CP_SORT = { rank: '酷澎排序', priceAsc: '價格低到高', priceDesc: '價格高到低', rocket: '火箭配送優先' };
+const CP_SORT_FN = { rank: (a, b) => (a.rank || 999) - (b.rank || 999), priceAsc: (a, b) => a.price - b.price || a.rank - b.rank, priceDesc: (a, b) => b.price - a.price || a.rank - b.rank, rocket: (a, b) => (b.rocket - a.rocket) || a.rank - b.rank };
+function cpList(pg, emptyMsg, sort) {
   const r = cp.res[pg];
   if (!r?.list?.length) return `<p class="empty">${emptyMsg}</p>`;
-  return `<p class="hint">${esc(r.label || '')}｜${r.list.length} 件｜更新於 ${esc(fmtDT(r.at))}</p><div class="cards">${r.list.map((p) => cpCard(p, pg)).join('')}</div>`;
+  const list = sort && CP_SORT_FN[sort] ? r.list.slice().sort(CP_SORT_FN[sort]) : r.list;
+  return `<p class="hint">${esc(r.label || '')}｜${r.list.length} 件｜更新於 ${esc(fmtDT(r.at))}</p><div class="cards">${list.map((p) => cpCard(p, pg)).join('')}</div>`;
 }
 const cpErr = (el, e) => { el.innerHTML = `<div class="card err">${esc(e.message)}${e.status === 401 ? ' <a href="#settings">前往設定填存取碼</a>' : ''}</div>`; };
 
@@ -90,9 +94,10 @@ function cpRender(pg) {
     el.innerHTML = `<div class="card cp-form">
       <label class="grow">關鍵字<input id="cpKw" type="search" maxlength="50" placeholder="例：保溫瓶、洗髮精" value="${esc(r.kw || '')}"></label>
       <button type="button" class="pri" data-act="cpGo" data-p="cpsearch">搜尋</button>
+      <label>排序<select id="cpSort">${Object.entries(CP_SORT).map(([k, v]) => `<option value="${k}"${store.get('cpSort', 'rank') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       ${recent.length ? `<div class="cp-kws">${recent.map((k) => `<button type="button" class="ghost" data-act="cpKwPick" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
       <p class="hint">每次最多 10 件（酷澎限制），依酷澎搜尋排序；每分鐘最多 50 次。</p>
-    </div><div id="cpsearchOut">${cpList('cpsearch', '輸入關鍵字搜尋酷澎商品。')}</div>`;
+    </div><div id="cpsearchOut">${cpList('cpsearch', '輸入關鍵字搜尋酷澎商品。', store.get('cpSort', 'rank'))}</div>`;
   } else if (pg === 'cpgold') {
     el.innerHTML = `<div class="card cp-form"><button type="button" class="pri" data-act="cpGo" data-p="cpgold">讀取今日特價</button><p class="hint">每日特價每天上午 7:30 更新。</p></div>
       <div id="cpgoldOut">${cpList('cpgold', '按「讀取今日特價」。')}</div>`;
@@ -253,6 +258,9 @@ Object.assign(ACT, {
       cpRender('cprep');
     } catch (e) { if (out) cpErr(out, e); }
   },
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'cpSort') { store.set('cpSort', e.target.value); const o = $('#cpsearchOut'); if (o) o.innerHTML = cpList('cpsearch', '輸入關鍵字搜尋酷澎商品。', e.target.value); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'cpKw') { e.preventDefault(); ACT.cpGo({ dataset: { p: 'cpsearch' }, tagName: '' }); }
