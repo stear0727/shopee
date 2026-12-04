@@ -12,6 +12,7 @@
 <script src="app.js" defer></script>
 <script src="video.js" defer></script>
 <script src="thread.js" defer></script>
+<script src="coupang.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
@@ -23,6 +24,11 @@
 <nav class="side" aria-label="主要導覽">
   <button type="button" class="nav-toggle" data-act="navToggle" aria-label="收合選單" aria-expanded="true" title="收合選單"><span aria-hidden="true">«</span></button>
   <a href="#list" data-v="list" title="商品分析"><span class="ic" aria-hidden="true">📦</span><span class="lb">商品分析</span></a>
+  <a href="#cpbest" data-v="cpbest" title="酷澎熱銷"><span class="ic" aria-hidden="true">🏆</span><span class="lb">酷澎熱銷</span></a>
+  <a href="#cpsearch" data-v="cpsearch" title="酷澎搜尋"><span class="ic" aria-hidden="true">🔎</span><span class="lb">酷澎搜尋</span></a>
+  <a href="#cpgold" data-v="cpgold" title="酷澎特價"><span class="ic" aria-hidden="true">⚡</span><span class="lb">酷澎特價</span></a>
+  <a href="#cpevent" data-v="cpevent" title="酷澎活動"><span class="ic" aria-hidden="true">🎉</span><span class="lb">酷澎活動</span></a>
+  <a href="#cprep" data-v="cprep" title="酷澎分潤"><span class="ic" aria-hidden="true">💰</span><span class="lb">酷澎分潤</span></a>
   <a href="#pub" data-v="pub" title="發布清單"><span class="ic" aria-hidden="true">📝</span><span class="lb">發布清單</span></a>
   <a href="#thread" data-v="thread" title="串文發布"><span class="ic" aria-hidden="true">🧵</span><span class="lb">串文發布</span></a>
   <a href="#video" data-v="video" title="影片製作"><span class="ic" aria-hidden="true">🎬</span><span class="lb">影片製作</span></a>
@@ -83,6 +89,37 @@
 </section>
 
 <!-- 影片製作 -->
+<!-- 酷澎 Partners API 頁面（coupang.js） -->
+<section id="v-cpbest" class="view" hidden>
+  <h1 tabindex="-1">酷澎熱銷排行</h1>
+  <p class="hint">依酷澎各大類熱銷排行或即時熱門分類列出商品。可加入商品分析、複製推廣連結（夥伴短網址），或直接拿去做串文。</p>
+  <div id="cpbestBody"></div>
+</section>
+
+<section id="v-cpsearch" class="view" hidden>
+  <h1 tabindex="-1">酷澎關鍵字搜尋</h1>
+  <p class="hint">用關鍵字搜尋酷澎商品（每次最多 10 件）。</p>
+  <div id="cpsearchBody"></div>
+</section>
+
+<section id="v-cpgold" class="view" hidden>
+  <h1 tabindex="-1">酷澎每日特價</h1>
+  <p class="hint">酷澎每天上午 7:30 更新的每日特價商品。</p>
+  <div id="cpgoldBody"></div>
+</section>
+
+<section id="v-cpevent" class="view" hidden>
+  <h1 tabindex="-1">酷澎熱門活動</h1>
+  <p class="hint">酷澎目前的熱門活動與活動商品；活動本身也可以複製推廣連結或做串文。</p>
+  <div id="cpeventBody"></div>
+</section>
+
+<section id="v-cprep" class="view" hidden>
+  <h1 tabindex="-1">酷澎分潤報表</h1>
+  <p class="hint">你的酷澎夥伴實際成效：點擊、訂單、業績與分潤金，以及各商品的實際分潤。</p>
+  <div id="cprepBody"></div>
+</section>
+
 <!-- 串文發布：分潤連結＋圖片 → 兩則 Threads 串文＋橋接頁 -->
 <section id="v-thread" class="view" hidden>
   <h1 tabindex="-1">串文發布</h1>

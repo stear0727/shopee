@@ -8,3 +8,6 @@ collector/output/
 /logo.png
 *.jpg
 promo/
+
+# 酷澎 Partners API 金鑰（不可提交）
+Partners API.txt

@@ -1354,7 +1354,7 @@ function cardItem(i, idx) {
     ${i.summary ? `<p class="sum">${esc(i.summary)}</p>` : ''}
     <div class="pc-row comm"><span>預估社群分潤 <b>$${fmt(commOf(i), 1)}</b></span><span class="muted sm">分潤率 ${fmt(num(i.base) + num(i.xtra), 1)}%＋${bonus()}%</span></div>
     <div class="pc-row sm"><span>評分 <b>${fmt(i.total, 1)}</b> <span class="grade g${i.grade}">${i.grade}</span>${scoreOf(i).capped ? ' <span class="tag" title="銷量或預估社群分潤只得 1 分，總分上限 64">上限</span>' : ''}</span><span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">來源</a>` : ''}${i.src === 'ai' ? ' <span class="tag">AI 找到</span>' : ''}</span></div>
-    ${a.views !== '' && a.views != null ? `<div class="sm muted">實際：${fmt(num(a.views))} 觸及／${fmt(num(a.orders))} 單／${fmt(num(a.commission))} 元</div>` : ''}
+    ${(a.views !== '' && a.views != null) || (a.orders !== '' && a.orders != null) ? `<div class="sm muted">實際：${a.views !== '' && a.views != null ? `${fmt(num(a.views))} 觸及／` : ''}${fmt(num(a.orders))} 單／${fmt(num(a.commission), 1)} 元${i.cp?.repAt ? '（酷澎報表）' : ''}</div>` : ''}
     ${i.note ? `<div class="sm muted">備註：${esc(i.note)}</div>` : ''}
     <div class="acts"><button type="button" data-act="editItem" data-id="${id}">編輯</button><button type="button" class="danger" data-act="delItem" data-id="${id}">刪除</button></div>
   </article>`;
@@ -1840,7 +1840,8 @@ function setNavMini(on) {
 }
 setNavMini(!!store.get('navMini', false));
 window.addEventListener('hashchange', route);
-route();
+// 其他頁面（串文、影片、酷澎）在後面的 defer 腳本才註冊：等全部腳本載入後再依網址顯示頁面
+if (document.readyState === 'complete') route(); else document.addEventListener('DOMContentLoaded', route);
 // 打開網站時先自動同步一次，之後改由右上角按鈕手動同步
 idleStatus();
 const firstSync = syncNow();

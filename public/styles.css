@@ -481,3 +481,25 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .th-tags span { display: inline-block; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: .15rem .65rem; margin: 0 .3rem .35rem 0; font-size: .9rem; }
 .th-stepn { flex: 0 0 auto; align-self: center; font-size: .8rem; font-weight: 700; color: #e11d48; white-space: nowrap; }
 .th-ov .th-sz { padding: 0 .4rem; font-size: .8rem; white-space: nowrap; }
+
+/* 酷澎 Partners API 頁面 */
+.cp-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.cp-form label{display:flex;flex-direction:column;gap:4px;margin:0}
+.cp-form label.grow{flex:1 1 240px}
+.cp-form select,.cp-form input{margin:0}
+.cp-form button{margin:0}
+.cp-form .hint{flex-basis:100%;margin:0}
+.cp-kws{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+.cp-kws button{min-height:32px;padding:0 10px;font-size:.8125rem;margin:0}
+.cp-img{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:10px}
+.cp-rocket{border-color:var(--acc);color:var(--acc);font-weight:600}
+.pc .acts .btn-link{display:inline-flex;align-items:center;min-height:38px;padding:0 10px;font-size:.8125rem}
+.cp-evs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));margin-bottom:16px}
+.cp-ev{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.cp-ev.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.cp-ev .acts{display:flex;flex-wrap:wrap;gap:6px}
+.cp-ev .acts button{min-height:36px;padding:0 10px;font-size:.8125rem;margin:0}
+.cp-ban{width:100%;max-height:140px;object-fit:cover;border-radius:10px}
+.cp-tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin-bottom:8px}
+.cp-tile{display:flex;flex-direction:column;gap:4px;margin:0}
+.cp-tile b{font-size:1.3rem}
