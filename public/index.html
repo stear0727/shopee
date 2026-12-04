@@ -23,13 +23,11 @@
 
 <nav class="side" aria-label="主要導覽">
   <button type="button" class="nav-toggle" data-act="navToggle" aria-label="收合選單" aria-expanded="true" title="收合選單"><span aria-hidden="true">«</span></button>
-  <a href="#list" data-v="list" title="商品分析"><span class="ic" aria-hidden="true">📦</span><span class="lb">商品分析</span></a>
+  <a href="#list" data-v="list" title="蝦皮商品"><span class="ic" aria-hidden="true">📦</span><span class="lb">蝦皮商品</span></a>
   <a href="#cpbest" data-v="cpbest" title="酷澎熱銷"><span class="ic" aria-hidden="true">🏆</span><span class="lb">酷澎熱銷</span></a>
   <a href="#cpsearch" data-v="cpsearch" title="酷澎搜尋"><span class="ic" aria-hidden="true">🔎</span><span class="lb">酷澎搜尋</span></a>
   <a href="#cpgold" data-v="cpgold" title="酷澎特價"><span class="ic" aria-hidden="true">⚡</span><span class="lb">酷澎特價</span></a>
   <a href="#cpevent" data-v="cpevent" title="酷澎活動"><span class="ic" aria-hidden="true">🎉</span><span class="lb">酷澎活動</span></a>
-  <a href="#cprep" data-v="cprep" title="酷澎分潤"><span class="ic" aria-hidden="true">💰</span><span class="lb">酷澎分潤</span></a>
-  <a href="#pub" data-v="pub" title="發布清單"><span class="ic" aria-hidden="true">📝</span><span class="lb">發布清單</span></a>
   <a href="#thread" data-v="thread" title="串文發布"><span class="ic" aria-hidden="true">🧵</span><span class="lb">串文發布</span></a>
   <a href="#video" data-v="video" title="影片製作"><span class="ic" aria-hidden="true">🎬</span><span class="lb">影片製作</span></a>
   <a href="#stats" data-v="stats" title="點擊統計"><span class="ic" aria-hidden="true">📊</span><span class="lb">點擊統計</span></a>
@@ -40,7 +38,7 @@
 
 <!-- 商品：匯入＋分析排行 -->
 <section id="v-list" class="view">
-  <h1 tabindex="-1">商品分析</h1>
+  <h1 tabindex="-1">蝦皮商品</h1>
   <div class="card">
     <h2>匯入蝦皮商品檔（CSV／Excel）</h2>
     <ul class="hint imp-list">
@@ -58,9 +56,6 @@
   </div>
   <div class="toolbar">
     <span id="listCount" class="tag"></span>
-    <button type="button" class="pri" id="pickBtn" data-act="pickAdd" disabled>加入發布清單（0）</button>
-    <button type="button" data-act="pickAll">全選</button>
-    <button type="button" class="ghost" data-act="pickNone">取消選取</button>
     <span class="grow"></span>
     <button type="button" data-act="scoreHelp">評分說明</button>
     <button type="button" data-act="autoCatAll">自動分類</button>
@@ -68,24 +63,6 @@
   </div>
   <p class="hint">評分看銷量（40%）、預估社群分潤（35%）與價格（25%），門檻依每次上傳的商品自動校正。按「評分說明」看計算方式，分類分錯可按「編輯」修改。</p>
   <div id="listBody"></div>
-</section>
-
-<!-- 發布清單 -->
-<section id="v-pub" class="view" hidden>
-  <h1 tabindex="-1">發布清單</h1>
-  <p class="hint">這裡是你在「商品分析」勾選、手動加入並手動發布的商品。可按「排定時間」選發布日期與時間。按「產生文案」可設定是否加一段節慶活動文案，再由 AI 產生，也可以勾選多件後按「批次產生文案」；發文後按「標記已發布」，會自動記錄發布日期時間。</p>
-  <div class="kind-row"><div class="tabs" id="pubKind" role="tablist" aria-label="切換商品清單或賣場清單"></div><button type="button" class="pri" data-act="addNew">＋新增</button></div>
-  <h2>待發布 <span class="tag" id="pubQueueN">0</span> 已發布 <span class="tag pubtag" id="pubDoneN">0</span></h2>
-  <div class="tabs cat-tabs" id="pubChips" role="tablist" aria-label="篩選發布狀態"></div>
-  <div class="toolbar">
-    <button type="button" data-act="pubAll">全選</button>
-    <button type="button" class="ghost" data-act="pubNone">取消選取</button>
-    <button type="button" id="pubGenBtn" data-act="pubGenSel" disabled>批次產生文案（0）</button>
-    <button type="button" class="pri" id="pubDoneBtn" data-act="pubDoneSel" disabled>標記已發布（0）</button>
-    <button type="button" id="pubUndoBtn" data-act="pubUndoSel" disabled>取消已發布（0）</button>
-    <button type="button" id="pubOutBtn" data-act="pubOutSel" disabled>移出清單（0）</button>
-  </div>
-  <div id="pubQueue" class="cards"></div>
 </section>
 
 <!-- 影片製作 -->
@@ -114,16 +91,10 @@
   <div id="cpeventBody"></div>
 </section>
 
-<section id="v-cprep" class="view" hidden>
-  <h1 tabindex="-1">酷澎分潤報表</h1>
-  <p class="hint">你的酷澎夥伴實際成效：點擊、訂單、業績與分潤金，以及各商品的實際分潤。</p>
-  <div id="cprepBody"></div>
-</section>
-
-<!-- 串文發布：分潤連結＋圖片 → 兩則 Threads 串文＋橋接頁 -->
+<!-- 串文發布：分潤連結＋圖片 → 兩則 Threads 串文 -->
 <section id="v-thread" class="view" hidden>
   <h1 tabindex="-1">串文發布</h1>
-  <p class="hint">貼上分潤連結、選優惠活動頁／優惠券／商品頁截圖（最多 4 張），AI 依固定的兩段式串文架構產生：① 第一則貼文（鉤子，不放連結）② 要發的圖片 ③ 橋接頁連結 ④ 第二則串文（說明＋橋接頁連結＋「本篇含分潤連結」）。分潤連結不會傳給 AI。</p>
+  <p class="hint">貼上分潤連結、選優惠活動頁／優惠券／商品頁截圖（最多 4 張），AI 依固定的兩段式串文架構產生：① 第一則貼文（鉤子，不放連結）② 要發的圖片 ③ 分潤連結 ④ 第二則串文（說明＋分潤連結＋「本篇含分潤連結」）。分潤連結不會傳給 AI。</p>
   <div id="thBody"></div>
 </section>
 
@@ -136,18 +107,7 @@
 <!-- 點擊統計 -->
 <section id="v-stats" class="view" hidden>
   <h1 tabindex="-1">點擊統計</h1>
-  <p class="hint">每個橋接頁被真人點進來的次數（不含 Threads 等平台的預覽抓取）。這是經過你網站的點擊數，不等於蝦皮的實際成交。</p>
-  <div class="toolbar stat-bar">
-    <div class="tabs cat-tabs" role="tablist" aria-label="日期範圍" id="statRange">
-      <button type="button" role="tab" data-act="statRange" data-r="today" aria-selected="false">今日</button>
-      <button type="button" role="tab" data-act="statRange" data-r="7" aria-selected="true">近 7 天</button>
-      <button type="button" role="tab" data-act="statRange" data-r="30" aria-selected="false">近一個月</button>
-      <button type="button" role="tab" data-act="statRange" data-r="all" aria-selected="false">全部</button>
-      <button type="button" role="tab" data-act="statRange" data-r="custom" aria-selected="false">自訂</button>
-    </div>
-    <span id="statCustom" class="stat-custom" hidden><input type="date" id="statFrom" aria-label="開始日期"> ～ <input type="date" id="statTo" aria-label="結束日期"></span>
-    <button type="button" data-act="statsRefresh">重新整理</button>
-  </div>
+  <p class="hint">酷澎夥伴報表：點擊、訂單、業績與分潤（酷澎每天中午 12:00 更新）。酷澎只提供每天的總點擊數，各商品只看得到訂單與分潤；蝦皮沒有提供點擊資料。</p>
   <div id="statsBody"></div>
 </section>
 
@@ -168,6 +128,8 @@
     <div class="btns"><button type="button" data-act="resetWeights">填入預設權重</button></div>
     <label>預估社群分潤加成 %（預設 0.5）<input id="setBonus" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="0.5"></label>
     <p class="hint">預估社群分潤＝價格 ×（分潤率＋加成）÷ 100。</p>
+    <label>酷澎預估分潤率 %（含加碼，預設 13）<input id="setCpRate" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="13"></label>
+    <p class="hint">酷澎 API 不提供分潤率，還沒有訂單的酷澎商品用這個數字預估；酷澎分潤報表查到訂單後，該商品會改用實際分潤率。</p>
   </div>
   <div class="card">
     <h2>評分門檻</h2>

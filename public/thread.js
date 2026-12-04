@@ -3,8 +3,8 @@
  * 串文架構固定（模板 A 活動／優惠券預告、模板 C 收藏清單），由 /api/ai 的 thread_post 產生；
  * AI 在第二則留 {{BRIDGE_URL}}，這裡換成橋接網址，最後一行固定為「本篇含蝦皮／酷澎分潤連結」。
  * 每張要發的圖片由 AI 給重點標註文字與位置，這裡畫上去；文字可改、可拖曳移動、可新增刪除。
- * 用到 app.js 的共用函式（$、esc、ai、bridgeApi、drawBridge、items、save 等）。
- * 產生後會在「發布清單」建立（或沿用同一個分潤連結的）商品，橋接頁存在該商品上，之後可在卡片上「編輯預覽圖」。
+ * 第二則直接放分潤連結（不再建立橋接頁）。用到 app.js 的共用函式（$、esc、ai、items、save 等）。
+ * 產生後會建立（或沿用同一個分潤連結的）商品紀錄，橋接頁存在該商品上。
  */
 const TH_MAX = 4;
 const th = { imgs: [], for: '', drag: null };   // imgs：[{ name, ai, br, post, hit }]：給 AI（長邊 1024）、橋接預覽圖（1200）、要發的圖（2048）
@@ -23,7 +23,7 @@ const thDisc = (i) => `本篇含${thMall(i)}分潤連結`;
 const thHas = (i) => th.for === i?.id && th.imgs.length > 0;   // 這次開啟頁面時選的圖片還在記憶體裡
 // 第二則：把 {{BRIDGE_URL}} 換成橋接網址（AI 漏掉就放在揭露句前），最後一行固定為揭露句
 function thPost2(i) {
-  const url = bridgeShareUrl(i) || '（橋接頁尚未建立）', disc = thDisc(i);
+  const url = i.aff || '（沒有分潤連結）', disc = thDisc(i);
   const lines = String(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.some((x) => x.includes(TOKEN))) lines.push(TOKEN);
@@ -197,7 +197,7 @@ function renderThread() {
   thFill();
 }
 function thPicsHtml(i) {
-  if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>${i.bridge?.photo ? '<img class="th-img" id="thImg" alt="封面圖">' : ''}`;
+  if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>`;
   const pics = thPics(i); let n = 0;
   return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。白點與虛線只在這裡顯示，下載的圖不會有。</p><div class="th-pics">${pics.map((p) => {
     const no = p.use ? ++n : 0;
@@ -213,7 +213,7 @@ function thPicsHtml(i) {
 }
 function thOutHtml() {
   const i = thItem(), t = i?.thread; if (!t?.post1) return '';
-  const url = bridgeUrl(i), id = esc(i.id), list = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
+  const list = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
   return `<div class="card th-out">
     <h2>產生結果：${esc(i.name)} <span class="th-tpl">模板 ${esc(t.template === 'C' ? 'C 收藏清單' : 'A 活動／優惠券預告')}</span></h2>
     ${t.warnings?.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${list(t.warnings)}</ul></div>` : ''}
@@ -222,12 +222,10 @@ function thOutHtml() {
     <div class="acts"><button type="button" data-act="thCopy" data-t="thPost">複製第一則</button></div>
     <h3>② 要發的圖片</h3>
     ${thPicsHtml(i)}
-    <h3>③ 橋接頁連結</h3>
-    ${url ? `<p class="th-url">${esc(url.replace(/^https?:\/\//, ''))}</p>
-    <img class="th-og" id="thOg" alt="連結預覽圖">
-    <div class="acts"><button type="button" data-act="thCopyUrl">複製橋接網址</button><button type="button" data-act="brOpen" data-id="${id}">編輯預覽圖</button></div>`
-    : `<p class="err">橋接頁還沒建立成功。<button type="button" data-act="brOpen" data-id="${id}">手動建立橋接頁</button></p>`}
-    <h3>④ 第二則串文（說明＋橋接頁連結＋揭露句）</h3>
+    <h3>③ 分潤連結</h3>
+    <p class="th-url">${esc(String(i.aff || '').replace(/^https?:\/\//, ''))}</p>
+    <div class="acts"><button type="button" data-act="thCopyUrl">複製分潤連結</button></div>
+    <h3>④ 第二則串文（說明＋分潤連結＋揭露句）</h3>
     <textarea id="thReply" rows="7"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thReply">複製第二則</button></div>
     ${t.tags?.length ? `<h3>Hashtag（${t.tags.length} 個）</h3>
@@ -235,7 +233,7 @@ function thOutHtml() {
     <div class="acts"><button type="button" data-act="thCopyTags">複製全部 Hashtag</button></div>
     <p class="hint">Threads 一則貼文只能有 1 個主題標籤，可挑一個放進貼文；全部 5 個可用在 Instagram、Facebook 等平台。</p>` : ''}
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從圖片讀到、文案用到的數字與日期</summary><ul>${list(t.facts)}</ul></details>` : ''}
-    <p class="hint">發文順序：先發第一則（貼上文字＋依順序附上圖片），再到自己的貼文底下回覆第二則。已加入「發布清單」，狀態為「已產文案」，發出去後記得改成「已發布」。</p>
+    <p class="hint">發文順序：先發第一則（貼上文字＋依順序附上圖片），再到自己的貼文底下回覆第二則。</p>
     <div class="acts"><button type="button" data-act="thNew">做下一則</button></div>
   </div>`;
 }
@@ -245,8 +243,6 @@ function thFill() {
   const p = $('#thPost'); if (p) p.value = i.thread.post1;
   const r = $('#thReply'); if (r) r.value = thPost2(i);
   if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
-  const im = $('#thImg'); if (im && i.bridge?.photo) im.src = `/s/${i.bridge.code}/src.jpg?v=${i.bridge.at || ''}`;
-  const og = $('#thOg'); if (og && i.bridge?.code) og.src = `/s/${i.bridge.code}/og.jpg?v=${i.bridge.at || ''}`;
 }
 const thRedrawOut = () => { const y = window.scrollY; $('#thOut').innerHTML = thOutHtml(); thFill(); window.scrollTo(0, y); };
 
@@ -341,21 +337,12 @@ Object.assign(ACT, {
     });
     setStatus(i, 'copy'); i.aiAt = now;
     store.set('thLast', i.id); th.for = i.id; save.i();
-    // 橋接頁：用 AI 挑的封面圖（原圖）＋圖上標題、副標做預覽圖（之後可在卡片上「編輯預覽圖」改模板）
-    const img = th.imgs[ck].br, cv = document.createElement('canvas'); cv.width = 1200; cv.height = 630;
-    const head = title || name, style = i.bridge?.style || 'classic';
-    drawBridge(cv, { style, head, sub: subtitle, name: i.name, kind: 'item', img, fit: 'contain', photoOnly: false, hideName: true });
-    const desc = noTags(i.thread.post1).replace(/\s+/g, ' ').slice(0, 300);
-    try {
-      const r = await bridgeApi({ action: 'save', code: i.bridge?.code || '', slug: slugify(head), kind: 'item', title: head, desc, dest: url, image: cv.toDataURL('image/jpeg', 0.88), photo: img.toDataURL('image/jpeg', 0.85) }, b);
-      i.bridge = { code: r.code, at: r.at, title: head, head, sub: subtitle, desc, style, photo: true, photoOnly: false, fit: 'contain', showName: false, slug: r.slug || undefined };
-      save.i(); toast('串文、圖片與橋接頁都產生好了');
-    } catch (e) { toast(`文案已產生，但橋接頁建立失敗：${e.message}`); }
+    toast('串文與圖片都產生好了');
     thRedrawOut();
   },
   thCopy(b) { copy($(`#${b.dataset.t}`)?.value.trim(), b); },
   thCopyTags(b) { const t = thItem()?.thread?.tags; if (t?.length) copy(t.join(' '), b); },
-  thCopyUrl(b) { const i = thItem(); if (i) copy(bridgeShareUrl(i), b); },
+  thCopyUrl(b) { const i = thItem(); if (i) copy(i.aff, b); },
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
   thOvSz(b) { const { k, o } = thP(`${b.dataset.k}:${b.dataset.j}`); if (!o) return; o.s = Math.round(Math.min(4, Math.max(0.3, (+o.s || 1) * +b.dataset.d)) * 100) / 100; save.i(); thDraw(k); },
   thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
@@ -376,7 +363,13 @@ document.addEventListener('change', (e) => {
   else if (t.dataset.thc) { const { k, o } = thP(t.dataset.thc); if (o) { o.c = t.value; save.i(); thDraw(k); } }
   else if (t.dataset.thuse) { const p = thItem()?.thread?.pics?.find((q) => q.k === +t.dataset.thuse); if (p) { p.use = t.checked; if (t.checked && p.order > 90) p.order = 90; save.i(); thRedrawOut(); } }
 });
+// 貼上的分潤連結如果是清單裡的商品，補充說明自動帶入商品名稱（已有內容就不覆蓋）
+function thAutoNote() {
+  const u = ($('#thUrl')?.value || '').trim(), n = $('#thNote'); if (!u || !n || n.value.trim()) return;
+  const i = items.find((x) => x.aff && x.aff.trim() === u); if (i) n.value = `商品：${i.name}`;
+}
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'thUrl') thAutoNote();
   if (e.target.dataset?.thov) { const { k, o } = thP(e.target.dataset.thov); if (o) { o.t = e.target.value; clearTimeout(th.st); th.st = setTimeout(() => save.i(), 600); thDraw(k); } }
 });
 // 在圖上拖曳標註文字

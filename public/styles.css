@@ -503,3 +503,13 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin-bottom:8px}
 .cp-tile{display:flex;flex-direction:column;gap:4px;margin:0}
 .cp-tile b{font-size:1.3rem}
+
+/* 點擊統計（酷澎報表） */
+.cp-form .tabs{flex-basis:100%;margin:0}
+.cp-chart-wrap{margin-top:4px}
+.cp-chart{display:flex;align-items:flex-end;gap:3px;height:180px;overflow-x:auto;padding-top:16px}
+.cp-col{flex:1 0 14px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:14px}
+.cp-bar{width:100%;max-width:28px;min-height:2px;background:var(--c3);border-radius:4px 4px 0 0;opacity:.55}
+.cp-bar.has{opacity:1;background:var(--acc)}
+.cp-v{font-size:.6875rem;color:var(--mut);line-height:1.2}
+.cp-d{font-size:.6875rem;color:var(--mut);margin-top:2px}

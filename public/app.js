@@ -66,6 +66,11 @@ const bonus = () => (Number.isFinite(Number(S.bonus)) ? Number(S.bonus) : 0.5);
 // 預估社群分潤 = 價格 ×（分潤率 + 加成）÷ 100，加成預設 0.5（可在設定修改）
 const commOf = (p) => num(p.price) * (num(p.base) + num(p.xtra) + bonus()) / 100;
 const thr = () => S.thr || DEF_THR;
+// 酷澎 API 不提供分潤率：還沒有實際訂單的酷澎商品用這個預估分潤率（含加碼，預設 13%，可在設定修改）；有訂單後改用報表裡的實際分潤率
+const cpRateDef = () => (S.cpRate !== '' && S.cpRate != null && Number.isFinite(Number(S.cpRate)) ? Number(S.cpRate) : 13);
+const cpEst = (i) => i?.src === 'coupang' && !i.cp?.realRate;
+// 套用預估分潤率到所有尚無實際分潤率的酷澎商品；回傳是否有變動
+function applyCpRate() { let ch = false; for (const i of items) if (cpEst(i) && num(i.base) !== cpRateDef()) { i.base = cpRateDef(); rescore(i); ch = true; } return ch; }
 const sig2 = (x) => (x ? Number(Number(x).toPrecision(2)) : 0);
 const pct = (arr, p) => { const a = [...arr].sort((x, y) => x - y); if (!a.length) return 0; const k = (a.length - 1) * p, f = Math.floor(k), c = Math.ceil(k); return a[f] + (a[c] - a[f]) * (k - f); };
 const upScore = (v, t) => (v >= t[3] ? 5 : v >= t[2] ? 4 : v >= t[1] ? 3 : v >= t[0] ? 2 : 1);   // 越高越好
@@ -371,7 +376,8 @@ function importItems(rows) {
   save.i(); return n;
 }
 /* ========== 路由 ========== */
-const VIEWS = ['list', 'pub', 'stats', 'settings'];
+// 「發布清單」頁已移除（改用串文發布）；renderPub 等程式保留但不再顯示
+const VIEWS = ['list', 'stats', 'settings'];
 const RENDER = { list: renderList, pub: renderPub, stats: () => renderStats(), settings: renderSettings };
 function route() {
   let v = location.hash.slice(1); if (!VIEWS.includes(v)) v = 'list';
@@ -388,7 +394,7 @@ function makeItem(p) {
   for (const k of EXTRA) it[k] = p[k] ?? '';
   return it;
 }
-function rescore(i) { if (isShop(i)) return; const r = scoreOf(i); i.total = r.total; i.grade = r.grade; i.rate = num(i.base) + num(i.xtra); }
+function rescore(i) { if (isShop(i)) return; if (cpEst(i)) i.base = cpRateDef(); const r = scoreOf(i); i.total = r.total; i.grade = r.grade; i.rate = num(i.base) + num(i.xtra); }
 /* ========== AI 文案 ========== */
 // AI 回傳的欄位轉成可顯示的文字：空值（null）不顯示，物件／陣列只取裡面的文字
 function aiTxt(x) {
@@ -637,7 +643,7 @@ function pubRow(i) {
     <div class="pc-top"><span><label class="pick"><input type="checkbox" data-ppick="${id}"${pubPicked.has(i.id) ? ' checked' : ''} aria-label="選取 ${esc(i.name)}"></label>${done ? '<span class="tag pubtag">✓ 已發布</span> ' : ''}<span class="cat ${catClass(i.category)}">${esc(i.category || '未分類')}</span></span><span class="muted sm">${esc(i.shop || '')}</span></div>
     <h3>${esc(i.name)}</h3>
     <div class="pc-row"><span>${num(i.price) ? `<b class="price">$${fmt(num(i.price))}</b>` : ''}</span><span class="muted">${num(i.sales) ? `月銷 ${kfmt(num(i.sales))}` : ''}</span></div>
-    ${i.manual ? '<div class="pc-row sm"><span class="tag">手動新增</span></div>' : `<div class="pc-row comm"><span>預估社群分潤 <b>$${fmt(commOf(i), 1)}</b></span><span class="muted sm">分潤率 ${fmt(num(i.base) + num(i.xtra), 1)}%＋${bonus()}%</span></div>
+    ${i.manual ? '<div class="pc-row sm"><span class="tag">手動新增</span></div>' : `<div class="pc-row comm"><span>預估社群分潤 <b>$${fmt(commOf(i), 1)}</b></span><span class="muted sm">分潤率 ${fmt(num(i.base) + num(i.xtra), 1)}%${cpEst(i) ? '（酷澎預估）' : ''}＋${bonus()}%</span></div>
     <div class="pc-row sm"><span>評分 <b>${fmt(i.total, 1)}</b> <span class="grade g${i.grade}">${i.grade}</span></span><span>${safeUrl(i.url) ? `<a href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener noreferrer">來源</a>` : ''}</span></div>`}
     <div class="pc-row"><span class="sm ${done ? 'pubok' : 'muted'}">${done ? `✓ 已發布｜${fmtDT(i.publishedAt) || '時間未記錄'}` : `${STATUS[i.status]}｜加入於 ${fmtDT(i.queuedAt || i.createdAt)}`}</span></div>
     ${i.aiAt ? `<div class="sm aiat">📝 文案產生於 ${fmtDT(i.aiAt)}</div>` : ''}
@@ -1287,7 +1293,7 @@ async function renderStats(refetch = true) {
   // 以伺服器上的橋接頁為準；對應得到的商品／賣場顯示目前名稱，已刪除的顯示建立時的標題
   const byCode = new Map(items.filter((i) => i.bridge?.code).map((i) => [i.bridge.code, i]));
   const codes = Object.keys(j.stats || {});
-  if (!codes.length) { body.innerHTML = '<p class="empty">還沒有橋接頁。到「發布清單」的商品或賣場卡片按「🔗 建立橋接頁」，點擊次數就會顯示在這裡。</p>'; return; }
+  if (!codes.length) { body.innerHTML = '<p class="empty">還沒有橋接頁。在「串文發布」產生串文時會自動建立橋接頁，點擊次數就會顯示在這裡。</p>'; return; }
   const inR = statInRange(j.today), lab = statLabel();
   const cnt = (s, f) => Object.entries(s.days || {}).reduce((t, [d, n]) => t + (f(d) ? n : 0), 0);
   const isToday = (d) => d === j.today, d30 = new Set(dayKeys(j.today, 30)), in30 = (d) => d30.has(d);
@@ -1347,17 +1353,26 @@ function cardItem(i, idx) {
   const stars = r ? `<span class="stars" aria-hidden="true">${'★'.repeat(Math.round(r))}${'☆'.repeat(5 - Math.round(r))}</span> <span aria-label="評分 ${r}">${r}</span>` : '';
   const trend = i.trend === '上升' ? '<span class="up">↗ 上升</span>' : i.trend === '下降' ? '<span class="down">↘ 下降</span>' : i.trend ? `<span class="muted">→ ${esc(i.trend)}</span>` : '';
   return `<article class="pc">
-    <div class="pc-top"><span><label class="pick" title="選取以加入發布清單"><input type="checkbox" data-pick="${id}"${picked.has(i.id) ? ' checked' : ''} aria-label="選取 ${esc(i.name)}"></label><span class="rk${idx < 3 ? ' top' : ''}">#${idx + 1}</span> <span class="cat ${catClass(i.category)}">${esc(i.category || '未分類')}</span></span><span class="muted sm">${esc(i.shop || '')}</span></div>
+    <div class="pc-top"><span><span class="rk${idx < 3 ? ' top' : ''}">#${idx + 1}</span> <span class="cat ${catClass(i.category)}">${esc(i.category || '未分類')}</span></span><span class="muted sm">${esc(i.shop || '')}</span></div>
     <h3>${esc(i.name)}</h3>
     <div class="pc-row"><span>${num(i.price) ? `<b class="price">$${fmt(num(i.price))}</b>` : '<span class="muted">價格未知</span>'}${num(i.discount) ? `<span class="disc">-${fmt(num(i.discount))}%</span>` : ''}</span><span class="muted">${num(i.sales) ? `月銷 ${kfmt(num(i.sales))}` : ''}</span></div>
     ${stars || trend ? `<div class="pc-row"><span>${stars}</span>${trend}</div>` : ''}
     ${i.summary ? `<p class="sum">${esc(i.summary)}</p>` : ''}
-    <div class="pc-row comm"><span>預估社群分潤 <b>$${fmt(commOf(i), 1)}</b></span><span class="muted sm">分潤率 ${fmt(num(i.base) + num(i.xtra), 1)}%＋${bonus()}%</span></div>
+    <div class="pc-row comm"><span>預估社群分潤 <b>$${fmt(commOf(i), 1)}</b></span><span class="muted sm">分潤率 ${fmt(num(i.base) + num(i.xtra), 1)}%${cpEst(i) ? '（酷澎預估）' : ''}＋${bonus()}%</span></div>
     <div class="pc-row sm"><span>評分 <b>${fmt(i.total, 1)}</b> <span class="grade g${i.grade}">${i.grade}</span>${scoreOf(i).capped ? ' <span class="tag" title="銷量或預估社群分潤只得 1 分，總分上限 64">上限</span>' : ''}</span><span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">來源</a>` : ''}${i.src === 'ai' ? ' <span class="tag">AI 找到</span>' : ''}</span></div>
     ${(a.views !== '' && a.views != null) || (a.orders !== '' && a.orders != null) ? `<div class="sm muted">實際：${a.views !== '' && a.views != null ? `${fmt(num(a.views))} 觸及／` : ''}${fmt(num(a.orders))} 單／${fmt(num(a.commission), 1)} 元${i.cp?.repAt ? '（酷澎報表）' : ''}</div>` : ''}
     ${i.note ? `<div class="sm muted">備註：${esc(i.note)}</div>` : ''}
-    <div class="acts"><button type="button" data-act="editItem" data-id="${id}">編輯</button><button type="button" class="danger" data-act="delItem" data-id="${id}">刪除</button></div>
+    <div class="acts">${okDest(i.aff) ? `<button type="button" data-act="itemThread" data-id="${id}">做串文</button>` : ''}<button type="button" data-act="editItem" data-id="${id}">編輯</button><button type="button" class="danger" data-act="delItem" data-id="${id}">刪除</button></div>
   </article>`;
+}
+// 帶著分潤連結（與商品名稱當補充說明）到「串文發布」
+function toThread(url, note) {
+  location.hash = '#thread';
+  setTimeout(() => {
+    const u = $('#thUrl'); if (!u) return;
+    u.value = url; const n = $('#thNote'); if (n && note && !n.value.trim()) n.value = note;
+    u.focus();
+  }, 80);
 }
 function editItem(id) {
   const i = items.find((x) => x.id === id); if (!i) return;
@@ -1401,7 +1416,7 @@ async function checkConn() {
 function renderSettings() {
   $('#setCode').value = S.accessCode; $('#setKey').value = S.ownKey;
   $('#setWeights').innerHTML = DIMS.map((d) => `<label>${esc(d.n)}${d.auto ? '（自動）' : ''}<input type="number" min="0" max="100" inputmode="numeric" data-sw="${d.k}" value="${esc(S.weights[d.k])}"></label>`).join('');
-  $('#setBonus').value = bonus();
+  $('#setBonus').value = bonus(); $('#setCpRate').value = cpRateDef();
   const T = thr();
   $('#thrInfo').innerHTML = `<p class="hint">${S.thr ? `依 ${fmtDT(S.thr.at)} 的 ${S.thr.n} 筆商品計算` : '尚未校正，使用預設門檻'}</p><ul class="sm"><li>銷量：${fmtThr('sales', T.sales)}</li><li>預估社群分潤：${fmtThr('comm', T.comm)}</li><li>價格：${fmtThr('price', T.price)}</li></ul>`;
   wSum(); checkConn();
@@ -1662,6 +1677,10 @@ const ACT = {
     const gone = new Set(list.filter(isShop).map((i) => i.id)); if (gone.size) dropShops(gone);
     list.filter((i) => !isShop(i)).forEach((i) => setStatus(i, 'watch')); pubPicked.clear(); save.i(); renderPub();
   },
+  itemThread(b) {
+    const i = items.find((x) => x.id === b.dataset.id); if (!i || !okDest(i.aff)) { toast('這個商品沒有可用的分潤連結'); return; }
+    toThread(i.aff, `商品：${i.name}`);
+  },
   scoreHelp() {
     const sw = DIMS.reduce((t, d) => t + num(S.weights[d.k]), 0) || 1, T = thr();
     const d = $('#dlg');
@@ -1764,7 +1783,8 @@ const ACT = {
     if (!Object.values(w).some((x) => x > 0)) { toast('權重合計不能為 0'); return; }
     S.weights = w; S.accessCode = $('#setCode').value.trim(); S.ownKey = $('#setKey').value.trim();
     const bv = $('#setBonus').value.trim(); S.bonus = bv === '' ? 0.5 : clamp(num(bv), 0, 100);
-    save.s(); items.forEach(rescore); save.i();
+    const cr = $('#setCpRate').value.trim(); S.cpRate = cr === '' ? 13 : clamp(num(cr), 0, 100);
+    save.s(); applyCpRate(); items.forEach(rescore); save.i();
     $('#saveMsg').textContent = `已儲存（${fmtDT(new Date().toISOString())}），商品分數已重新計算`;
     checkConn();
   },

@@ -1,7 +1,7 @@
 'use strict';
 /* ========== 酷澎 Partners API 頁面：熱銷排行、關鍵字搜尋、每日特價、熱門活動、分潤報表 ==========
  * 資料經由 /api/coupang（伺服器端簽章，金鑰只在 Netlify 環境變數）。
- * 商品可「加入商品分析」：用夥伴短網址（coupa.ng）當分潤連結，之後可在商品分析／發布清單／串文發布使用。
+ * 商品可「加入商品分析」：用夥伴短網址（coupa.ng）當分潤連結，之後可在蝦皮商品頁或串文發布使用。
  * 分潤報表：每天中午 12:00 更新；查詢後會把各商品的實際訂單數與分潤金寫回商品分析裡同一個酷澎商品。
  * 用到 app.js 的共用函式（$、esc、fmt、num、items、makeItem、blankDraft、rescore、save、store、toast、copy、okDest、autoCat、VIEWS、RENDER、ACT、route）。
  */
@@ -11,7 +11,6 @@ const CP_PAGES = {
   cpsearch: { t: '酷澎關鍵字搜尋', ic: '🔎' },
   cpgold: { t: '酷澎每日特價', ic: '⚡' },
   cpevent: { t: '酷澎熱門活動', ic: '🎉' },
-  cprep: { t: '酷澎分潤報表', ic: '💰' },
 };
 const cp = { res: store.get('cpRes', {}) };   // 各頁最近一次的結果（重新整理後仍顯示）
 const cpSave = () => store.set('cpRes', cp.res);
@@ -74,7 +73,7 @@ const cpErr = (el, e) => { el.innerHTML = `<div class="card err">${esc(e.message
 
 /* ---------- 各頁 ---------- */
 function cpRender(pg) {
-  const el = $(`#${pg}Body`); if (!el) return;
+  const el = $(pg === 'cprep' ? '#statsBody' : `#${pg}Body`); if (!el) return;   // 分潤報表顯示在「點擊統計」頁
   if (pg === 'cpbest') {
     const r = cp.res.cpbest || {}, hc = cp.res.hotcats?.list || [];
     el.innerHTML = `<div class="card cp-form">
@@ -112,15 +111,38 @@ function cpRender(pg) {
   } else if (pg === 'cprep') cpRenderRep(el);
 }
 
-/* ---------- 分潤報表 ---------- */
+/* ---------- 點擊統計（酷澎分潤報表） ---------- */
+const CP_RANGES = [['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['last', '上個月']];
+function cpRangeDates(k) {
+  const now = new Date(Date.now() + 8 * 3600e3), y = now.getUTCFullYear(), m = now.getUTCMonth(), d = (t) => cpYmd(new Date(t - 8 * 3600e3));
+  if (k === 'month') return [d(Date.UTC(y, m, 1)), cpYmd(new Date())];
+  if (k === 'last') return [d(Date.UTC(y, m - 1, 1)), d(Date.UTC(y, m, 0))];
+  return [cpYmd(new Date(Date.now() - (Number(k) - 1) * 864e5)), cpYmd(new Date())];
+}
 function cpRenderRep(el) {
-  const r = cp.res.rep, end = new Date(), start = new Date(Date.now() - 29 * 864e5);
+  const r = cp.res.rep, rk = r?.rk || '30', [da, db] = r ? [r.a, r.b] : cpRangeDates(rk);
   el.innerHTML = `<div class="card cp-form">
-    <label>開始<input id="cpRepA" type="date" value="${esc(r?.a ? cpDash(r.a) : cpDash(cpYmd(start)))}"></label>
-    <label>結束<input id="cpRepB" type="date" value="${esc(r?.b ? cpDash(r.b) : cpDash(cpYmd(end)))}"></label>
+    <div class="tabs cat-tabs" role="tablist" aria-label="日期範圍">${CP_RANGES.map(([k, l]) => `<button type="button" role="tab" data-act="cpRange" data-r="${k}" aria-selected="${rk === k}">${l}</button>`).join('')}</div>
+    <label>開始<input id="cpRepA" type="date" value="${esc(cpDash(da))}"></label>
+    <label>結束<input id="cpRepB" type="date" value="${esc(cpDash(db))}"></label>
     <button type="button" class="pri" data-act="cpRep">查詢</button>
-    <p class="hint">酷澎業績每天中午 12:00 更新，一次最多查 31 天。查詢後會把各商品的實際訂單數、分潤金與分潤率寫回「商品分析」裡同一個酷澎商品。</p>
-  </div><div id="cprepOut">${r ? cpRepHtml(r) : '<p class="empty">選日期後按「查詢」。</p>'}</div>`;
+    <p class="hint">一次最多查 31 天。查詢後會把各商品的實際訂單數、分潤金與分潤率寫回清單裡同一個酷澎商品。</p>
+  </div><div id="cprepOut">${r ? cpRepHtml(r) : '<p class="loading">讀取酷澎報表中…</p>'}</div>`;
+  $$('#cprepOut [data-h]').forEach((e) => { e.style.height = `${e.dataset.h}%`; });
+  // 沒有資料或超過 30 分鐘沒更新：自動查一次
+  if (!cp.repBusy && (!r || Date.now() - new Date(r.at) > 30 * 60e3)) { cp.repBusy = true; ACT.cpRep(null, null, !r ? '30' : rk === 'custom' ? '' : rk).finally(() => { cp.repBusy = false; }); }
+}
+// 每日點擊長條圖（沒有資料的日子補 0）
+function cpChart(r) {
+  const by = new Map((r.days || []).map((d) => [String(d.date), d])), days = [];
+  for (let t = Date.UTC(+r.a.slice(0, 4), +r.a.slice(4, 6) - 1, +r.a.slice(6)), end = Date.UTC(+r.b.slice(0, 4), +r.b.slice(4, 6) - 1, +r.b.slice(6)); t <= end; t += 864e5) {
+    const k = new Date(t).toISOString().slice(0, 10).replace(/-/g, ''), d = by.get(k) || {};
+    days.push({ k, click: num(d.click), order: num(d.order), comm: num(d.commission) });
+  }
+  const max = Math.max(1, ...days.map((d) => d.click));
+  return `<div class="card cp-chart-wrap"><h2 class="ch-h">每日點擊</h2><div class="cp-chart">${days.map((d) => `<div class="cp-col" title="${esc(cpDash(d.k))}：點擊 ${fmt(d.click)}、訂單 ${fmt(d.order)}、分潤 $${fmt(d.comm, 1)}">
+      <span class="cp-v">${d.click || ''}</span><div class="cp-bar${d.order ? ' has' : ''}" data-h="${Math.round(d.click / max * 100)}"></div><span class="cp-d">${+d.k.slice(6)}</span></div>`).join('')}</div>
+    <p class="hint">深色長條＝當天有訂單；滑鼠移到長條上可看當天訂單與分潤。</p></div>`;
 }
 function cpRepHtml(r) {
   const days = r.days || [], sum = (k) => days.reduce((t, d) => t + num(d[k]), 0);
@@ -128,6 +150,7 @@ function cpRepHtml(r) {
   const prods = r.prods || [];
   return `<p class="hint">${esc(cpDash(r.a))}～${esc(cpDash(r.b))}｜更新於 ${esc(fmtDT(r.at))}</p>
     <div class="cp-tiles">${tiles.map(([k, v]) => `<div class="card cp-tile"><span class="muted sm">${k}</span><b>${v}</b></div>`).join('')}</div>
+    ${cpChart(r)}
     <h2>各商品實際分潤</h2>
     ${prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>分潤</th><th></th></tr></thead><tbody>
       ${prods.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.fixed ? `固定 $${fmt(p.fixed, 1)}` : `${fmt(p.rate, 1)}%`}</td><td><b>$${fmt(p.comm, 1)}</b></td>
@@ -144,7 +167,7 @@ function cpApplyRep(prods) {
   for (const p of prods) {
     const i = cpItem(p.id); if (!i) continue;
     i.actual = { ...(i.actual || {}), orders: p.orders, commission: Math.round(p.comm * 10) / 10 };
-    if (!p.fixed && p.rate > 0) i.base = p.rate;
+    if (!p.fixed && p.rate > 0) { i.base = p.rate; i.cp = { ...(i.cp || {}), realRate: true }; }
     i.cp = { ...(i.cp || {}), repAt: new Date().toISOString() };
     rescore(i); n++;
   }
@@ -200,9 +223,9 @@ Object.assign(ACT, {
     } catch (e) { if (out) cpErr(out, e); }
   },
   async cpEvCopy(b) { try { copy(await cpLink('e', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
-  async cpEvThread(b) { try { cpToThread(await cpLink('e', b.dataset.id, b)); } catch (e) { toast(e.message); } },
+  async cpEvThread(b) { const ev = (cp.res.events?.list || []).find((x) => x.id === b.dataset.id); try { toThread(await cpLink('e', b.dataset.id, b), ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
   async cpCopy(b) { try { copy(await cpLink('p', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
-  async cpThread(b) { try { cpToThread(await cpLink('p', b.dataset.id, b)); } catch (e) { toast(e.message); } },
+  async cpThread(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { toThread(await cpLink('p', b.dataset.id, b), p ? `商品：${p.name}` : ''); } catch (e) { toast(e.message); } },
   async cpAdd(b) {
     const p = cpFind(b.dataset.p, b.dataset.id); if (!p) return;
     try { const n = await cpAddItem(p, b); toast(n ? '已加入商品分析' : '已更新商品分析裡的這個商品'); cpRender(b.dataset.p); } catch (e) { toast(e.message); }
@@ -211,8 +234,11 @@ Object.assign(ACT, {
     const r = cp.res.rep, p = (r?.prods || []).find((x) => x.id === b.dataset.id); if (!p) return;
     try { await cpAddItem({ id: p.id, name: p.name, price: p.qty ? Math.round(p.gmv / p.qty) : 0, cat: p.cat, img: '', rank: 0 }, b); cpApplyRep([p]); toast('已加入商品分析並寫回實際成效'); cpRender('cprep'); } catch (e) { toast(e.message); }
   },
-  async cpRep(b) {
-    const a = ($('#cpRepA').value || '').replace(/-/g, ''), z = ($('#cpRepB').value || '').replace(/-/g, ''), out = $('#cprepOut');
+  cpRange(b) { const [a, z] = cpRangeDates(b.dataset.r); $('#cpRepA').value = cpDash(a); $('#cpRepB').value = cpDash(z); return ACT.cpRep(null, null, b.dataset.r); },
+  async cpRep(b, _e, rk) {
+    let a = ($('#cpRepA')?.value || '').replace(/-/g, ''), z = ($('#cpRepB')?.value || '').replace(/-/g, '');
+    if (rk) [a, z] = cpRangeDates(rk);
+    const out = $('#cprepOut');
     if (!a || !z || a > z) { toast('請選擇正確的日期區間'); return; }
     if ((new Date(cpDash(z)) - new Date(cpDash(a))) / 864e5 > 30) { toast('一次最多查 31 天'); return; }
     try {
@@ -231,7 +257,7 @@ Object.assign(ACT, {
         m.set(id, x);
       }
       const prods = [...m.values()].sort((p, q) => q.comm - p.comm);
-      cp.res.rep = { a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods };
+      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods };
       cpSave();
       const n = cpApplyRep(prods);
       cpRender('cprep'); if (n) toast(`已寫回 ${n} 個商品的實際成效`);
@@ -242,17 +268,16 @@ async function cpAddItem(p, btn) {
   const aff = await cpLink('p', p.id, btn), old = cpItem(p.id);
   const info = { pid: p.id, img: p.img, rank: p.rank, cat: p.cat, rocket: p.rocket, at: new Date().toISOString() };
   if (old) { Object.assign(old, { price: p.price || old.price, aff: old.aff || aff }); old.cp = { ...(old.cp || {}), ...info }; old.updAt = info.at; rescore(old); save.i(); return 0; }
-  const it = makeItem({ ...blankDraft(), id: `cp_${p.id}`, name: p.name, category: autoCat(p.name, p.cat || ''), price: p.price, sales: '', shop: p.rocket ? '酷澎（火箭配送）' : '酷澎', aff, url: `https://www.tw.coupang.com/products/${p.id}`, src: 'coupang' });
+  const it = makeItem({ ...blankDraft(), id: `cp_${p.id}`, name: p.name, category: autoCat(p.name, p.cat || ''), price: p.price, base: cpRateDef(), sales: '', shop: p.rocket ? '酷澎（火箭配送）' : '酷澎', aff, url: `https://www.tw.coupang.com/products/${p.id}`, src: 'coupang' });
   it.status = 'watch'; it.updAt = it.createdAt; it.risk = []; it.cp = info;
   items.push(it); save.i(); return 1;
-}
-// 帶著推廣連結到「串文發布」
-function cpToThread(url) {
-  location.hash = '#thread';
-  setTimeout(() => { const u = $('#thUrl'); if (u) { u.value = url; u.focus(); } }, 80);
 }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'cpKw') { e.preventDefault(); ACT.cpGo({ dataset: { p: 'cpsearch' }, tagName: '' }); }
 });
 
+// 已加入的酷澎商品套用目前的預估分潤率
+if (applyCpRate()) save.i();
 for (const k of Object.keys(CP_PAGES)) { VIEWS.push(k); RENDER[k] = () => cpRender(k); }
+// 「點擊統計」改為顯示酷澎報表（橋接頁已停用）
+RENDER.stats = () => cpRender('cprep');
