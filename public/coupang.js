@@ -37,12 +37,21 @@ const cpProd = (p) => ({ id: String(p.productId), name: String(p.productName || 
   img: safeUrl(p.productImage), cat: String(p.categoryName || '').slice(0, 30), rocket: !!p.isRocket, free: !!p.isFreeShipping, rank: num(p.rank) || 0 });
 // 夥伴短網址（商品或活動），存在本機避免重複呼叫
 async function cpLink(kind, cid, btn) {
-  const L = store.get('cpLinks', {}), k = `${kind}${cid}`;
+  // 活動連結帶追蹤參數 ev_活動ID（訂單報表會帶回來，點擊統計才能算出每個活動的成效）；舊的沒帶參數的活動連結不再沿用
+  const L = store.get('cpLinks', {}), k = kind === 'e' ? `e${cid}_t` : `${kind}${cid}`;
   if (L[k]) return L[k];
-  const j = await cpApi('link', kind === 'e' ? { eventIds: [cid] } : { productIds: [cid] }, btn);
+  const j = await cpApi('link', kind === 'e' ? { eventIds: [cid], subParam: `ev_${cid}` } : { productIds: [cid] }, btn);
   const u = j.data?.[0]?.shortenUrl;
   if (!u || !okDest(u)) throw new Error('酷澎沒有回傳可用的推廣連結（部分商品不開放分潤）');
   L[k] = u; store.set('cpLinks', L); return u;
+}
+// 推廣過的活動（複製活動連結或做串文時記下），點擊統計會列出
+const cpEvFind = (eid) => (cp.res.events?.list || []).find((x) => x.id === eid) || store.get('cpPromoEv', {})[eid];
+function cpPromoEv(ev) {
+  if (!ev?.id) return;
+  const M = store.get('cpPromoEv', {}), o = M[ev.id] || {};
+  M[ev.id] = { id: ev.id, name: ev.name || o.name || '', banner: ev.banner || o.banner || '', start: ev.start || o.start || '', end: ev.end || o.end || '', first: o.first || new Date().toISOString(), at: new Date().toISOString() };
+  store.set('cpPromoEv', M);
 }
 const cpItem = (pid) => items.find((i) => i.id === `cp_${pid}`);
 const cpFind = (pg, pid) => (cp.res[pg]?.list || []).find((p) => p.id === pid) || store.get('cpPromo', {})[pid];
@@ -178,10 +187,28 @@ function cpRepHtml(r) {
     ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th></tr></thead><tbody>
       ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>$${fmt(p.comm, 1)}</b></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">這段期間沒有訂單，也還沒有推廣過的酷澎商品（在酷澎各頁按「複製推廣連結」或「做串文」後，商品會列在這裡）。</p>'}
+    ${cpEvRepHtml(r, view, kv)}
     <h2>每日明細</h2>
     ${days.length && view === 'card' ? dayCards() : days.length ? `<div class="tw"><table><thead><tr><th>日期</th><th>曝光</th><th>點擊</th><th>訂單</th><th>取消</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
       ${days.slice().reverse().map((d) => `<tr><td>${esc(cpDash(String(d.date)))}</td><td>${fmt(num(d.impression))}</td><td>${fmt(num(d.click))}</td><td>${fmt(num(d.order))}</td><td>${fmt(num(d.cancel))}</td><td>$${fmt(num(d.gmv))}</td><td>$${fmt(num(d.commission), 1)}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">這段期間沒有資料。</p>'}`;
+}
+// 活動成效：報表裡有訂單的活動＋推廣過但這段期間沒訂單的活動（顯示 0）
+function cpEvRepHtml(r, view, kv) {
+  const promo = store.get('cpPromoEv', {}), seen = new Set((r.evs || []).map((e) => String(e.id)));
+  const evs = [...(r.evs || []).map((e) => ({ ...promo[e.id], ...e, name: promo[e.id]?.name || `活動 ${e.id}` })),
+    ...Object.values(promo).filter((e) => !seen.has(String(e.id))).sort((x, y) => String(y.at).localeCompare(String(x.at))).map((e) => ({ ...e, orders: 0, qty: 0, gmv: 0, comm: 0, none: true }))];
+  const head = '<h2>活動成效</h2>';
+  if (!evs.length) return head + '<p class="empty">還沒有推廣過的酷澎活動（在「酷澎活動」頁按「複製活動連結」或「做串文」後，活動會列在這裡）。</p>';
+  const note = '<p class="hint">活動的訂單與佣金是依活動連結裡的追蹤參數統計，只算這次更新後產生的活動連結；之前複製的舊活動連結沒有追蹤參數，算不到。酷澎報表沒有每個連結的點擊數。</p>';
+  if (view === 'card') return head + `<div class="cards">${evs.map((e) => `<div class="pc cp-sc${e.none ? ' cp-none' : ''}">
+    ${e.banner ? `<img class="cp-ban" src="${esc(e.banner)}" alt="" loading="lazy">` : ''}
+    <div class="cp-sc-top"><div class="cp-sc-t"><h3>${esc(e.name)}</h3>${e.start || e.end ? `<span class="muted sm">${esc(e.start || '')}～${esc(e.end || '')}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(e.comm, 1)}</b></span></div>
+    ${e.none ? '<p class="muted sm cp-sc-no">這段期間沒有訂單</p>' : kv([['訂單', fmt(e.orders)], ['件數', fmt(e.qty)], ['業績', `$${fmt(e.gmv)}`]])}
+    <div class="acts"><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><a class="btn-link" href="https://pages.tw.coupang.com/f/${encodeURIComponent(e.id)}" target="_blank" rel="noopener noreferrer">活動頁</a></div></div>`).join('')}</div>` + note;
+  return head + `<div class="tw"><table><thead><tr><th>活動</th><th>訂單</th><th>件數</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
+    ${evs.map((e) => `<tr${e.none ? ' class="cp-none"' : ''}><td>${esc(e.name)}</td><td>${fmt(e.orders)}</td><td>${fmt(e.qty)}</td><td>$${fmt(e.gmv)}</td><td><b>$${fmt(e.comm, 1)}</b></td></tr>`).join('')}
+  </tbody></table></div>` + note;
 }
 // 把報表裡各商品的實際成效寫回商品分析的酷澎商品
 function cpApplyRep(prods) {
@@ -244,8 +271,8 @@ Object.assign(ACT, {
       cpSave(); cpRenderSafe('cpevent', b.quiet); if (!b.quiet) $('#cpeventOut')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { if (b.quiet) throw e; if (out) cpErr(out, e); }
   },
-  async cpEvCopy(b) { try { copy(await cpLink('e', b.dataset.id, b), b); } catch (e) { toast(e.message); } },
-  async cpEvThread(b) { const ev = (cp.res.events?.list || []).find((x) => x.id === b.dataset.id); try { toThread(await cpLink('e', b.dataset.id, b), ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
+  async cpEvCopy(b) { const ev = cpEvFind(b.dataset.id); try { copy(await cpLink('e', b.dataset.id, b), b); cpPromoEv(ev); } catch (e) { toast(e.message); } },
+  async cpEvThread(b) { const ev = cpEvFind(b.dataset.id); try { const u = await cpLink('e', b.dataset.id, b); cpPromoEv(ev); toThread(u, ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
   async cpCopy(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { copy(await cpLink('p', b.dataset.id, b), b); cpPromo(p); } catch (e) { toast(e.message); } },
   async cpThread(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { const u = await cpLink('p', b.dataset.id, b); cpPromo(p); toThread(u, p ? `商品：${p.name}` : ''); } catch (e) { toast(e.message); } },
   cpRepView(b) {
@@ -278,7 +305,15 @@ Object.assign(ACT, {
         m.set(id, x);
       }
       const prods = [...m.values()].sort((p, q) => q.comm - p.comm);
-      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods };
+      // 活動連結帶的追蹤參數 ev_活動ID → 每個活動的訂單與佣金
+      const em = new Map();
+      for (const o of orders) {
+        const eid = (String(o.subParam || '').match(/^ev_(\d+)$/) || [])[1]; if (!eid) continue;
+        const x = em.get(eid) || { id: eid, orders: 0, qty: 0, gmv: 0, comm: 0 };
+        x.orders++; x.qty += num(o.quantity); x.gmv += num(o.gmv); x.comm += num(o.commission); em.set(eid, x);
+      }
+      const evs = [...em.values()].sort((p, q) => q.comm - p.comm);
+      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods, evs };
       cpSave();
       cpApplyRep(prods);   // 之前加入清單的酷澎商品仍會更新實際成效
       cpRenderSafe('cprep', b?.quiet);

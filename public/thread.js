@@ -204,7 +204,7 @@ function renderThread() {
 function thPicsHtml(i) {
   if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>`;
   const pics = thPics(i); let n = 0;
-  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。白點與虛線只在這裡顯示，下載的圖不會有。</p><div class="th-pics">${pics.map((p) => {
+  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。白點與虛線只在這裡顯示，下載的圖不會有。${thMobile() ? '手機按「下載」會開啟分享選單，點「儲存影像」就直接存進相簿。' : ''}</p><div class="th-pics">${pics.map((p) => {
     const no = p.use ? ++n : 0;
     return `<div class="th-pic${p.use ? '' : ' off'}">
       <label class="th-use"><input type="checkbox" data-thuse="${p.k}"${p.use ? ' checked' : ''}> ${p.use ? `第 ${no} 張` : '不發這張'}<span class="muted">（圖 ${p.k + 1}）</span></label>
@@ -294,6 +294,22 @@ function thPrep(pics) {
     try { thAvoid(p.k, p); } catch { /* 找不到更好位置就用 AI 給的 */ }
   });
 }
+// 手機：用系統分享選單直接「儲存影像」到相簿（不跳出下載／存檔對話框，可一次存多張）
+const thMobile = () => matchMedia('(pointer: coarse)').matches;
+// 同步產生圖片檔（不能等非同步，iPhone 要在點擊當下呼叫分享，否則會被擋）
+function thFile(k) {
+  const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k); if (!p) return null;
+  const cv = document.createElement('canvas'); thRender(cv, k, p);
+  const bin = atob(cv.toDataURL('image/jpeg', 0.92).split(',')[1]), u = new Uint8Array(bin.length);
+  for (let j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
+  const no = thPics(i).filter((q) => q.use).indexOf(p) + 1;
+  return new File([u], `${slugify(i.thread.title || i.name || 'post') || 'post'}-${no || k + 1}.jpg`, { type: 'image/jpeg' });
+}
+// 回傳 true＝已用分享選單處理（含使用者自己取消）；false＝不支援，改用一般下載
+async function thShare(files) {
+  if (!thMobile() || !files.length || !navigator.canShare?.({ files })) return false;
+  try { await navigator.share({ files }); return true; } catch (e) { return e.name === 'AbortError'; }
+}
 function thSave(b, k) {
   const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k); if (!p) return;
   const cv = document.createElement('canvas'); thRender(cv, k, p);
@@ -355,10 +371,16 @@ Object.assign(ACT, {
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
   thOvSz(b) { const { k, o } = thP(`${b.dataset.k}:${b.dataset.j}`); if (!o) return; o.s = Math.round(Math.min(4, Math.max(0.3, (+o.s || 1) * +b.dataset.d)) * 100) / 100; save.i(); thDraw(k); },
   thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
-  thDlOne(b) { if (thHas(thItem())) thSave(b, +b.dataset.k); },
+  async thDlOne(b) {
+    if (!thHas(thItem())) return;
+    const k = +b.dataset.k;
+    if (thMobile()) { const f = thFile(k); if (f && await thShare([f])) return; }
+    thSave(b, k);
+  },
   async thDlAll() {
     const i = thItem(); if (!thHas(i)) return;
     const list = thPics(i).filter((q) => q.use);
+    if (thMobile() && await thShare(list.map((p) => thFile(p.k)).filter(Boolean))) return;
     for (const p of list) { await thSave(null, p.k); await new Promise((r) => setTimeout(r, 400)); }   // 間隔一下，瀏覽器才不會擋連續下載
     toast(`已下載 ${list.length} 張`);
   },

@@ -42,7 +42,9 @@ function plan(op, p) {
       const urls = [...(Array.isArray(p.productIds) ? p.productIds : []).map(id).filter(Boolean).map((x) => `https://www.tw.coupang.com/products/${x}`),
         ...(Array.isArray(p.eventIds) ? p.eventIds : []).map(id).filter(Boolean).map((x) => `https://pages.tw.coupang.com/f/${x}`)].slice(0, 20);
       if (!urls.length) return null;
-      return ['POST', '/deeplink', '', { coupangUrls: urls }, 86400];
+      // subParam：第二追蹤參數（例如 ev_3055），訂單報表會帶回來，用來統計每個活動連結的成效
+      const sp = /^[A-Za-z0-9_-]{1,40}$/.test(String(p.subParam || '')) ? String(p.subParam) : '';
+      return ['POST', '/deeplink', '', { coupangUrls: urls, ...(sp ? { subParam: sp } : {}) }, 86400];
     }
     default: return null;
   }
