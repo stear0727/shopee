@@ -1365,12 +1365,12 @@ function cardItem(i, idx) {
     <div class="acts">${okDest(i.aff) ? `<button type="button" data-act="itemThread" data-id="${id}">做串文</button>` : ''}<button type="button" data-act="editItem" data-id="${id}">編輯</button><button type="button" class="danger" data-act="delItem" data-id="${id}">刪除</button></div>
   </article>`;
 }
-// 帶著分潤連結（與商品名稱當補充說明）到「串文發布」
+// 帶著分潤連結（與商品／活動名稱當補充說明，會取代上一次的說明）到「串文發布」
 function toThread(url, note) {
   location.hash = '#thread';
   setTimeout(() => {
     const u = $('#thUrl'); if (!u) return;
-    u.value = url; const n = $('#thNote'); if (n && note && !n.value.trim()) n.value = note;
+    u.value = url; const n = $('#thNote'); if (n && note) n.value = note;   // 從「做串文」按鈕進來：換成這次的商品／活動名稱
     u.focus();
   }, 80);
 }
