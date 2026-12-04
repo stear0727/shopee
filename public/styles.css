@@ -580,3 +580,4 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-sc-no{margin:2px 0 0}
 .cp-none .cp-sc-big,tr.cp-none td{color:var(--mut)}
 .cp-sc-c{display:flex;flex-direction:column;align-items:flex-end;flex:none;line-height:1.2}.cp-sc-c small{font-size:.7rem;color:var(--mut)}
+.cp-ev .acts{align-items:center}.cp-ev .acts .btn-link{font-size:.875rem}

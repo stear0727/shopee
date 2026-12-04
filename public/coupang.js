@@ -115,7 +115,7 @@ function cpRender(pg) {
       <div id="cpEvList">${ev.length ? `<div class="cp-evs">${ev.map((e) => `<div class="cp-ev${cp.res.cpevent?.eid === e.id ? ' on' : ''}">
         ${e.banner ? `<img class="cp-ban" src="${esc(e.banner)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <b>${esc(e.name)}</b><span class="muted sm">${e.count ? `${fmt(e.count)} 件商品` : ''}${e.start || e.end ? `｜${esc(e.start || '')}～${esc(e.end || '')}` : ''}</span>
-        <div class="acts"><button type="button" class="pri" data-act="cpEvGo" data-id="${esc(e.id)}">看商品</button><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><button type="button" data-act="cpEvThread" data-id="${esc(e.id)}">做串文</button></div>
+        <div class="acts"><button type="button" class="pri" data-act="cpEvGo" data-id="${esc(e.id)}">看商品</button><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><button type="button" data-act="cpEvThread" data-id="${esc(e.id)}">做串文</button><a class="btn-link" href="https://pages.tw.coupang.com/f/${encodeURIComponent(e.id)}" target="_blank" rel="noopener noreferrer">活動頁</a></div>
       </div>`).join('')}</div>` : '<p class="empty">按「更新活動清單」。</p>'}</div>
       <div id="cpeventOut">${cp.res.cpevent ? cpList('cpevent', '這個活動目前沒有商品。') : ''}</div>`;
     if (!ev.length || cp.res.events?.day !== cpToday()) ACT.cpEvents(null, null, true);
