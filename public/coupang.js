@@ -52,7 +52,7 @@ function cpCard(p, pg) {
   const pid = esc(p.id);
   return `<article class="pc cp-pc">
     ${p.img ? `<img class="cp-img" src="${esc(p.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-    <div class="pc-top"><span>${p.rank ? `<span class="rk${p.rank <= 3 ? ' top' : ''}">#${p.rank}</span> ` : ''}${p.cat ? `<span class="cat ${catClass(p.cat)}">${esc(p.cat)}</span>` : ''}</span>
+    <div class="pc-top"><span>${p.rank ? `<span class="rk${p.rank <= 3 ? ' hot' : ''}">#${p.rank}</span> ` : ''}${p.cat ? `<span class="cat ${catClass(p.cat)}">${esc(p.cat)}</span>` : ''}</span>
       <span>${p.rocket ? '<span class="tag cp-rocket">火箭配送</span>' : ''}${p.free ? ' <span class="tag">免運</span>' : ''}</span></div>
     <h3>${esc(p.name)}</h3>
     <div class="pc-row"><b class="price">$${fmt(p.price)}</b>${p.first && p.first < p.price ? `<span class="muted sm">首購價 $${fmt(p.first)}</span>` : ''}</div>
