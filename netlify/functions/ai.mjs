@@ -1,7 +1,7 @@
 // /api/ai — 唯一的後端端點：任務白名單、伺服器端組裝提示詞、呼叫 Gemini。
 // 金鑰只來自環境變數 GEMINI_API_KEY，或使用者以 x-gemini-key 標頭自備（不記錄、不寫日誌）。
 
-const TASKS = new Set(['analyze', 'video_plan', 'trend_pick', 'thread_post', 'thread_marks', 'trend_post', 'trend_reply']);
+const TASKS = new Set(['analyze', 'video_plan', 'trend_pick', 'thread_post', 'thread_marks', 'trend_suggest', 'trend_choose', 'trend_write']);
 // 趨勢貼文要送整篇文章內文，上限放寬
 const MAX_PAYLOAD_BIG = 36 * 1024;
 // 影片風格代碼與說明（要和 public/video.js 的 STYLES 一致）
@@ -175,63 +175,79 @@ ${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '�
       return { json: true, sys, perTry: 16000, text: `${hasImage ? `附上 ${cnt} 張圖片，依上傳順序編號 0 到 ${cnt - 1}（images[].index 與 cover.index 用這個編號，每張圖都要在 images 裡出現一次；warnings 與 reason 裡提到圖片時改寫成「圖1、圖2…」，從 1 起算）。` : '沒有附圖：請在 warnings 說明需要圖片。'}今天日期（台灣）：${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}（用來把圖片上的日期換算成「明天／這週」）。${note ? `\n使用者補充說明（未經查證，只能當參考，數字與期限仍以圖片為準）：${JSON.stringify(note)}` : ''}
 請依系統指示只輸出 JSON。` };
     }
-    case 'trend_post': {
-      // 趨勢貼文第一步：讀文章 → 第一則串文＋酷澎搜尋關鍵字（文章未經查證；不會收到任何分潤連結）
-      const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), note = s(p.note, 300);
-      const sys = `你是 Threads 貼文寫手，經營酷澎分潤帳號，擅長把時事、趨勢文章改寫成好讀的串文。
-輸入：一篇文章（標題、來源、內文，未經查證）。只輸出 JSON。
+    case 'trend_suggest': {
+      // 趨勢貼文第一步：讀文章 → 判斷適不適合帶貨＋3 個酷澎搜尋關鍵字（文章未經查證）
+      const note = s(p.note, 300);
+      const sys = `你是酷澎分潤帳號的選品編輯，擅長從時事、趨勢文章找出讀者會想買的東西。只輸出 JSON。
 
 【先判斷適不適合】
-文章主題若是政治、選舉、災難、傷亡、犯罪、疾病恐慌、戰爭、未證實八卦或特定個人私生活，拿來帶貨會讓人反感：suitable 設 false，reason 說明，post1 給空字串，keywords 給空陣列。其他主題 suitable 設 true。
+文章主題若是政治、選舉、災難、傷亡、犯罪、疾病恐慌、戰爭、未證實八卦或特定個人私生活，拿來帶貨會讓人反感：suitable 設 false，reason 說明，keywords 給空陣列。其他主題 suitable 設 true。
+
+【酷澎搜尋關鍵字 keywords】
+依文章內容，想 3 個讀者看完「可能會需要買的東西」，每個給一個酷澎搜尋關鍵字：2 到 6 個字的具體商品名詞，一律用台灣常用的說法（例如「除濕機」「保溫瓶」「行動電源」「沙發」，不要用「梳化」「充電寶」這類港陸用語），不要用品牌、形容詞或整句話；3 個關鍵字要彼此不同方向。why 用一句話說明跟文章的關聯（20 字內）。
+
+【輸出 JSON】
+{"suitable":true,"reason":"","keywords":[{"kw":"…","why":"…"}]}`;
+      return { json: true, sys, fast: true, perTry: 14000, text: `文章標題：${JSON.stringify(s(p.title, 200))}
+文章內文（未經查證）：
+${String(p.text ?? '').replace(/\r/g, '').slice(0, 6000)}${note ? `\n\n使用者補充說明（只能當參考）：${JSON.stringify(note)}` : ''}
+
+請依系統指示只輸出 JSON。` };
+    }
+    case 'trend_choose': {
+      // 趨勢貼文第二步：從酷澎搜尋到的候選商品挑 5 件建議商品，給使用者選
+      const list = (Array.isArray(p.products) ? p.products : []).slice(0, 30).map((x, k) => ({ i: k, 名稱: s(x?.name, 120), 火箭配送: !!x?.rocket }));
+      const sys = `你是酷澎分潤帳號的選品編輯。從候選清單挑出最適合跟這篇文章一起推薦的商品，讓作者自己選一件來寫串文。只輸出 JSON。
+
+【挑商品 picks】
+- 只能從候選清單挑，用清單編號 i；挑 5 件（候選不到 5 件或合適的不到 5 件就少給），依適合程度排序，第一件最適合。
+- 盡量涵蓋不同方向，同類商品最多 2 件。
+- 名稱看起來跟主題無關、成人用品、藥品或宣稱醫療功效的商品不要挑；都不適合就給空陣列，並在 warnings 說明。
+- short：精簡商品名（12 字內，去掉規格堆疊與廣告詞）；why：一句話說明為什麼跟文章有關（20 字內，只根據商品名稱看得出來的特點，不寫功效、不寫「最」「第一」）。
+
+【輸出 JSON】
+{"picks":[{"i":0,"short":"…","why":"…"}],"warnings":[]}`;
+      return { json: true, sys, fast: true, perTry: 14000, text: `文章標題：${JSON.stringify(s(p.title, 200))}
+文章重點（節錄）：
+${String(p.text ?? '').replace(/\r/g, '').slice(0, 1500)}
+候選酷澎商品（i 是清單編號）：
+${list.map((x) => JSON.stringify(x)).join('\n') || '（沒有候選商品）'}
+
+請依系統指示只輸出 JSON。` };
+    }
+    case 'trend_write': {
+      // 趨勢貼文第三步：文章＋使用者選的商品 → 第一則與第二則（連結由前端換上，AI 只放 {{LINK_1}}；不會收到任何分潤連結）
+      const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), note = s(p.note, 300), pr = p.product || {};
+      const sys = `你是 Threads 貼文寫手，經營酷澎分潤帳號，擅長把時事、趨勢文章改寫成好讀的串文，再自然帶到一件酷澎商品。只輸出 JSON。
 
 【第一則串文 post1】
-- 用自己的話重寫重點，不要整段照抄原文；真的要引用原文最多一句，用「」框起來。
+- 用自己的話重寫文章重點，不要整段照抄原文；真的要引用原文最多一句，用「」框起來。
 - 只寫文章裡有的事實與數字，不誇大、不捏造、不加文章沒有的推論；文章沒寫日期就不要寫日期。
-- 不得出現任何網址。
-- 第 1 行抓注意力（反差、數字、疑問都可以）；接著 3 到 6 行重點，一句一行、句子短、口語；最後一行自然帶到「實用的東西放留言」這類引導，但用字每次都要不同，不要照抄這句。
+- 不得出現任何網址，也不要直接講商品名稱。
+- 第 1 行抓注意力（反差、數字、疑問都可以）；接著 3 到 6 行重點，一句一行、句子短、口語；最後一行自然帶到留言（例如實用的東西放留言），用字每次都要不同，不要照抄這句。
 - 表情符號最多 2 個；行尾不要用「。」或「，」。
 - 知道來源媒體時，最後另起一行寫「（資料來源：媒體名）」。
 - 不寫功效、療效、「保證」「最」「第一」，不編造使用經驗或見證角色，不寫「我買了」。
 
-【酷澎搜尋關鍵字 keywords】
-依文章內容，想 3 個讀者看完「可能會需要買的東西」，每個給一個酷澎搜尋關鍵字：2 到 6 個字的具體商品名詞（例如「除濕機」「保溫瓶」「行動電源」），不要用品牌、形容詞或整句話；3 個關鍵字要彼此不同方向。why 用一句話說明跟文章的關聯（20 字內）。
+【第二則 post2（作者自己的第一則回覆）】
+- 第 1 行用一句話承接第一則，帶到這件商品。
+- 接著兩行：第一行「精簡商品名｜為什麼適合」，第二行只放 {{LINK_1}}。
+- 不寫價格與折扣（價格會變動），不寫功效、療效、「保證」「最」「第一」，不編造使用經驗，不寫「我買了」。
+- 行尾不要用「。」或「，」；表情符號最多 1 個；不放 hashtag 與網址。
+- 不要寫「本篇含分潤連結」「分潤」「業配」「合作」這類揭露字樣，最後一行就是 {{LINK_1}}。
 
-【Hashtag】另外給 5 個 hashtag（不放進 post1）：繁體中文、# 開頭、不含空白，跟文章主題與商品方向有關，不用療效或誇大字眼。
+【Hashtag】另外給 5 個 hashtag（不放進貼文）：繁體中文、# 開頭、不含空白，跟文章主題與商品有關，不用療效或誇大字眼。
 
 【輸出 JSON】
-{"suitable":true,"reason":"","post1":"…","keywords":[{"kw":"…","why":"…"}],"hashtags":["#…","#…","#…","#…","#…"],"facts_used":["文案用到的事實與數字"],"warnings":["文章沒交代清楚、可能過時或需要查證的地方"]}`;
+{"post1":"…","post2":"…\\n精簡商品名｜…\\n{{LINK_1}}","hashtags":["#…","#…","#…","#…","#…"],"facts_used":["文案用到的事實與數字"],"warnings":["文章沒交代清楚、可能過時或需要查證的地方"]}`;
       return { json: true, sys, perTry: 16000, text: `今天日期（台灣）：${today}
 文章標題：${JSON.stringify(s(p.title, 200))}
 來源：${JSON.stringify(s(p.site, 60) || '未知')}
 發布時間：${JSON.stringify(s(p.date, 40) || '未知')}
 文章內文（未經查證）：
-${String(p.text ?? '').replace(/\r/g, '').slice(0, 9000)}${note ? `\n\n使用者補充說明（未經查證，只能當參考）：${JSON.stringify(note)}` : ''}
+${String(p.text ?? '').replace(/\r/g, '').slice(0, 9000)}
 
-請依系統指示只輸出 JSON。` };
-    }
-    case 'trend_reply': {
-      // 趨勢貼文第二步：從酷澎搜尋到的候選商品挑推薦商品＋寫第二則（連結由前端換上，AI 只放 {{LINK_n}}）
-      const list = (Array.isArray(p.products) ? p.products : []).slice(0, 30).map((x, k) => ({ i: k, 名稱: s(x?.name, 120), 火箭配送: !!x?.rocket }));
-      const sys = `你是 Threads 貼文寫手，經營酷澎分潤帳號。第一則串文已經寫好，現在要寫作者自己的第一則回覆（第二則），推薦酷澎上的商品。只輸出 JSON。
-
-【挑商品 picks】
-- 只能從候選清單挑，用清單編號 i；挑 1 到 3 件跟第一則內容最貼切、讀者真的用得到的商品，同類商品只挑一件。
-- 名稱看起來跟主題無關、成人用品、藥品或宣稱醫療功效的商品不要挑；都不適合就給空陣列，並在 warnings 說明。
-- short：精簡商品名（12 字內，去掉規格堆疊與廣告詞）；why：一句話說明為什麼跟第一則有關（20 字內，只根據商品名稱看得出來的特點）。
-
-【第二則 post2】
-- 第 1 行用一句話承接第一則。
-- 接著每件商品兩行：第一行「1. 精簡商品名｜為什麼適合」，第二行只放 {{LINK_1}}（第 2 件用 {{LINK_2}}，依 picks 順序）。
-- 不寫價格與折扣（價格會變動），不寫功效、療效、「保證」「最」「第一」，不編造使用經驗，不寫「我買了」。
-- 行尾不要用「。」或「，」；表情符號最多 1 個；不放 hashtag 與網址。
-- 不要寫「本篇含分潤連結」「分潤」「業配」「合作」這類揭露字樣，最後一行就是最後一件商品的 {{LINK_n}}。
-
-【輸出 JSON】
-{"picks":[{"i":0,"short":"…","why":"…"}],"post2":"…\n1. …｜…\n{{LINK_1}}","warnings":[]}`;
-      return { json: true, sys, fast: true, perTry: 14000, text: `第一則串文：
-${s(p.post1, 1500).replace(/ {2,}/g, ' ')}
-${p.title ? `文章標題：${JSON.stringify(s(p.title, 200))}\n` : ''}候選酷澎商品（i 是清單編號）：
-${list.map((x) => JSON.stringify(x)).join('\n') || '（沒有候選商品）'}
+作者選的酷澎商品：${JSON.stringify({ 名稱: s(pr.name, 120), 精簡名稱: s(pr.short, 24), 跟文章的關聯: s(pr.why, 40) })}${note ? `\n\n使用者補充說明（未經查證，只能當參考）：${JSON.stringify(note)}` : ''}
 
 請依系統指示只輸出 JSON。` };
     }
@@ -338,7 +354,7 @@ export default async (req) => {
     images.push(...arr);
   }
   const rest = { ...payload }; delete rest.image; delete rest.images;
-  const lim = task === 'trend_post' ? MAX_PAYLOAD_BIG : MAX_PAYLOAD;
+  const lim = task === 'trend_write' || task === 'trend_suggest' ? MAX_PAYLOAD_BIG : MAX_PAYLOAD;
   if (Buffer.byteLength(JSON.stringify(rest)) > lim) return json(400, { ok: false, error: `資料過大（上限 ${lim / 1024} KB），請縮短文章內容` });
   rest._n = images.length;
 

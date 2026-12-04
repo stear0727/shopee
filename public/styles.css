@@ -583,3 +583,4 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-ev .acts{align-items:center}.cp-ev .acts .btn-link{font-size:.875rem}
 .tr-kws{display:block;margin:12px 0 4px}.tr-kws input{width:100%}
 #trText{width:100%;font:inherit;line-height:1.6}
+.tr-sug.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
