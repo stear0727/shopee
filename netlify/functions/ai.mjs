@@ -186,8 +186,11 @@ ${p.kind === 'shop' ? `${p.mall === 'coupang' ? '酷澎' : '蝦皮'}賣場` : '�
 【酷澎搜尋關鍵字 keywords】
 依文章內容，想 3 個讀者看完「可能會需要買的東西」，每個給一個酷澎搜尋關鍵字：2 到 6 個字的具體商品名詞，一律用台灣常用的說法（例如「除濕機」「保溫瓶」「行動電源」「沙發」，不要用「梳化」「充電寶」這類港陸用語），不要用品牌、形容詞或整句話；3 個關鍵字要彼此不同方向。why 用一句話說明跟文章的關聯（20 字內）。
 
+【文章重點 summary】
+把文章整理成 4 到 8 點重點（之後寫串文只會用這份重點，不會再看原文）：每點一句、30 字內，用自己的話寫；文章裡的關鍵數字、日期、人物或單位名稱要原樣保留，不要改寫數字；只寫文章裡有的內容，不加推論。suitable 為 false 時也照樣整理。
+
 【輸出 JSON】
-{"suitable":true,"reason":"","keywords":[{"kw":"…","why":"…"}]}`;
+{"suitable":true,"reason":"","keywords":[{"kw":"…","why":"…"}],"summary":["重點1","重點2"]}`;
       return { json: true, sys, fast: true, perTry: 14000, text: `文章標題：${JSON.stringify(s(p.title, 200))}
 文章內文（未經查證）：
 ${String(p.text ?? '').replace(/\r/g, '').slice(0, 6000)}${note ? `\n\n使用者補充說明（只能當參考）：${JSON.stringify(note)}` : ''}
@@ -208,8 +211,8 @@ ${String(p.text ?? '').replace(/\r/g, '').slice(0, 6000)}${note ? `\n\n使用者
 【輸出 JSON】
 {"picks":[{"i":0,"short":"…","why":"…"}],"warnings":[]}`;
       return { json: true, sys, fast: true, perTry: 14000, text: `文章標題：${JSON.stringify(s(p.title, 200))}
-文章重點（節錄）：
-${String(p.text ?? '').replace(/\r/g, '').slice(0, 1500)}
+文章重點：
+${String(p.summary || p.text || '').replace(/\r/g, '').slice(0, 1500)}
 候選酷澎商品（i 是清單編號）：
 ${list.map((x) => JSON.stringify(x)).join('\n') || '（沒有候選商品）'}
 
@@ -222,7 +225,7 @@ ${list.map((x) => JSON.stringify(x)).join('\n') || '（沒有候選商品）'}
 
 【第一則串文 post1】
 - 用自己的話重寫文章重點，不要整段照抄原文；真的要引用原文最多一句，用「」框起來。
-- 只寫文章裡有的事實與數字，不誇大、不捏造、不加文章沒有的推論；文章沒寫日期就不要寫日期。
+- 只寫文章（或文章重點）裡有的事實與數字，不誇大、不捏造、不加推論；沒寫日期就不要寫日期。
 - 不得出現任何網址，也不要直接講商品名稱。
 - 第 1 行抓注意力（反差、數字、疑問都可以）；接著 3 到 6 行重點，一句一行、句子短、口語；最後一行自然帶到留言（例如實用的東西放留言），用字每次都要不同，不要照抄這句。
 - 表情符號最多 2 個；行尾不要用「。」或「，」。
@@ -244,8 +247,7 @@ ${list.map((x) => JSON.stringify(x)).join('\n') || '（沒有候選商品）'}
 文章標題：${JSON.stringify(s(p.title, 200))}
 來源：${JSON.stringify(s(p.site, 60) || '未知')}
 發布時間：${JSON.stringify(s(p.date, 40) || '未知')}
-文章內文（未經查證）：
-${String(p.text ?? '').replace(/\r/g, '').slice(0, 9000)}
+${p.summary ? `文章重點（已從原文整理，未經查證）：\n${String(p.summary).replace(/\r/g, '').slice(0, 2000)}` : `文章內文（未經查證）：\n${String(p.text ?? '').replace(/\r/g, '').slice(0, 9000)}`}
 
 作者選的酷澎商品：${JSON.stringify({ 名稱: s(pr.name, 120), 精簡名稱: s(pr.short, 24), 跟文章的關聯: s(pr.why, 40) })}${note ? `\n\n使用者補充說明（未經查證，只能當參考）：${JSON.stringify(note)}` : ''}
 

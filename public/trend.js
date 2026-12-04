@@ -43,6 +43,7 @@ function trRender() {
   <div id="trWriteBox">${trWriteHtml()}</div>
   <div id="trOut">${trOutHtml()}</div>`;
   $('#trText').value = keep.text;
+  const sm = $('#trSum'); if (sm) sm.value = tr.sug?.summary || '';
   const n = $('#trNote'); if (n) n.value = keep.note;
   $$('.th-thumbs img[data-trk]').forEach((im) => { im.src = th.imgs[+im.dataset.trk].ai.toDataURL('image/jpeg', 0.7); });
   trFill();
@@ -53,6 +54,7 @@ function trSugHtml() {
   const picks = g.picks || [];
   return `<div class="card">
     <h2>② 選一件要推的商品</h2>
+    ${g.summary != null ? `<label>文章重點（AI 整理，可修改；寫串文只用這份重點，速度比較快）<textarea id="trSum" rows="6" maxlength="2000"></textarea></label>` : ''}
     ${g.warnings?.length ? `<div class="th-warn"><ul>${g.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
     ${picks.length ? `<div class="cards">${picks.map((p, k) => { const on = g.sel === p.id; return `<article class="pc cp-pc tr-sug${on ? ' on' : ''}">
       ${p.img ? `<img class="cp-img" src="${esc(p.img)}" alt="" loading="lazy">` : ''}
@@ -163,6 +165,8 @@ async function trChoose(title, text, cands) {
   }
   return { picks, warnings: trArr(v.warnings) };
 }
+// AI 整理的文章重點：陣列或字串 → 每點一行
+const trSumFrom = (x) => (Array.isArray(x) ? x : String(x || '').split('\n')).map((t) => trStr(t, 80).replace(/^[・•\-\d.、\s]+/, '')).filter(Boolean).slice(0, 10).map((t) => '・' + t).join('\n');
 const trKwsFrom = (s) => [...new Set(String(s || '').split(/[、,，\s]+/).map((x) => x.trim()).filter((x) => x.length >= 1 && x.length <= 20))].slice(0, 3);
 const trArt = () => { const url = $('#trUrl').value.trim(); return { ...(tr.art && tr.art.url === url ? tr.art : { title: '', site: '', date: '' }), url, text: $('#trText').value.trim() }; };
 const trBusy = (b, t) => { const label = b.textContent; b.disabled = true; b.textContent = t; return () => { b.disabled = false; b.textContent = label; }; };
@@ -195,8 +199,8 @@ Object.assign(ACT, {
       const v = await trAsk('trend_suggest', { title: a.title, text: a.text }, null, (x) => x.suitable === false || Array.isArray(x.keywords));
       if (v.suitable === false) { tr.sug = null; trSaveSug(); box.innerHTML = `<div class="card th-warn"><b>⚠️ 這篇文章不建議拿來推商品</b><p>${esc(trStr(v.reason, 200) || '主題比較敏感（政治、災難、傷亡、犯罪等），帶貨容易引起反感。')}</p><p class="muted sm">換一篇文章再試一次。</p></div>`; return; }
       const kws = (v.keywords || []).map((k) => ({ kw: trStr(k?.kw ?? k, 20), why: trStr(k?.why, 40) })).filter((k) => k.kw).slice(0, 3);
-      const s = await trSearch(kws.map((k) => k.kw)), c = await trChoose(a.title, a.text, s.list);
-      tr.sug = { url: a.url, kws, cands: s.list, picks: c.picks, sel: '', warnings: [...(s.fail.length ? [`關鍵字「${s.fail.join('、')}」搜尋失敗`] : []), ...c.warnings] };
+      const summary = trSumFrom(v.summary), s = await trSearch(kws.map((k) => k.kw)), c = await trChoose(a.title, summary || a.text, s.list);
+      tr.sug = { url: a.url, summary, kws, cands: s.list, picks: c.picks, sel: '', warnings: [...(s.fail.length ? [`關鍵字「${s.fail.join('、')}」搜尋失敗`] : []), ...c.warnings] };
       trSaveSug(); trRedraw(); $('#trSugBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       toast(c.picks.length ? `找到 ${c.picks.length} 件建議商品，選一件要推的` : '沒有找到合適的商品');
     } catch (er) { showErr(box, er); }
@@ -211,7 +215,7 @@ Object.assign(ACT, {
       const same = kws.join('、') === (g.kws || []).map((k) => k.kw).join('、');
       let cands = g.cands || [], fail = [];
       if (!same || !cands.length) { const s = await trSearch(kws); cands = s.list; fail = s.fail; }
-      const c = await trChoose(a.title, a.text, cands);
+      const c = await trChoose(a.title, g.summary || a.text, cands);
       tr.sug = { ...g, kws: kws.map((kw) => ({ kw, why: ((g.kws || []).find((k) => k.kw === kw) || {}).why || '' })), cands, picks: c.picks, sel: '', warnings: [...(fail.length ? [`關鍵字「${fail.join('、')}」搜尋失敗`] : []), ...c.warnings] };
       trSaveSug(); trRedraw();
       toast(c.picks.length ? `重新找到 ${c.picks.length} 件建議商品` : '這次沒有找到合適的商品');
@@ -227,7 +231,7 @@ Object.assign(ACT, {
   async trGo(b) {
     const p = trSel(), a = trArt(), note = ($('#trNote')?.value || '').trim();
     if (!p) { toast('請先選一件要推的商品'); return; }
-    if (a.text.length < 60) { toast('文章內容太短，請先讀取文章或貼上內容'); return; }
+    if (a.text.length < 60 && !tr.sug?.summary) { toast('文章內容太短，請先讀取文章或貼上內容'); return; }
     const out = $('#trOut'); loading(out); out.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
       // 圖片標註與貼文同時產生；標註失敗不影響貼文
@@ -237,7 +241,7 @@ Object.assign(ACT, {
       // 推廣連結先產生（不送給 AI）
       const warnings = []; let link = '';
       try { link = await cpLink('p', p.id); } catch (er) { warnings.push(`拿不到推廣連結：${er.message}`); }
-      const v = await trAsk('trend_write', { title: a.title, site: a.site, date: a.date, text: a.text, note, product: { name: p.name, short: p.short, why: p.why } }, b, (x) => String(x.post1 || '').trim() && String(x.post2 || '').trim());
+      const v = await trAsk('trend_write', { title: a.title, site: a.site, date: a.date, ...(tr.sug?.summary ? { summary: tr.sug.summary } : { text: a.text }), note, product: { name: p.name, short: p.short, why: p.why } }, b, (x) => String(x.post1 || '').trim() && String(x.post2 || '').trim());
       const mk = await marks;
       const pics = thPicsFrom({ images: [], _marks: mk }, images.length);
       const now = new Date().toISOString(), name = trStr(a.title, 60) || trStr(String(v.post1).split('\n')[0], 40) || '趨勢貼文';
@@ -260,6 +264,7 @@ Object.assign(ACT, {
 });
 // 改第一則時存起來
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'trSum' && tr.sug) { tr.sug.summary = e.target.value; clearTimeout(tr.ss); tr.ss = setTimeout(trSaveSug, 400); }
   if (e.target.id === 'trPost1') { const i = trItem(); if (i?.thread) { i.thread.post1 = e.target.value; clearTimeout(tr.st); tr.st = setTimeout(() => save.i(), 600); } }
 });
 document.addEventListener('keydown', (e) => {
