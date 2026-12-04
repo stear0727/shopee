@@ -585,3 +585,7 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 #trText{width:100%;font:inherit;line-height:1.6}
 .tr-sug.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 #trSum{width:100%;font:inherit;line-height:1.6}
+/* 手機（iOS Safari）日期欄位會依內容撐寬超出卡片：取消原生外觀限制寬度，兩欄之間留空 */
+#statsBody .cp-form input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;min-height:44px;text-align:left}
+#statsBody .cp-form input[type=date]::-webkit-date-and-time-value{text-align:left}
+@media (max-width:767px){#statsBody .cp-form{column-gap:10px}#statsBody .cp-form label{flex:1 1 calc(50% - 5px);max-width:calc(50% - 5px)}}
