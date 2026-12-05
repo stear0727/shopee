@@ -688,3 +688,35 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .pub-thumbs figcaption{font-size:.75rem;color:var(--mut);margin-top:2px}
 .pub-thumbs button{position:absolute;top:4px;right:4px;min-height:28px;width:28px;padding:0;border-radius:50%;background:var(--card)}
 .pub-imgpick{cursor:pointer}
+.pub-thumbs.out img{width:150px;height:auto;max-height:220px;object-fit:contain;cursor:zoom-in}.pub-thumbs.out figure{width:150px}
+/* 發布清單視窗：檢查結果、提醒框和上面的文字框同樣底色與框線 */
+.pub-dlg .th-warn{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:10px 0}
+.pub-dlg .th-warn b{color:var(--warn)}
+.pub-dlg .th-warn.pub-bad b{color:var(--bad)}
+.pub-dlg>.ok,.pub-dlg p.ok{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+/* 發布清單：手機版表格改成一列一筆的精簡排版（名稱＋狀態、時間＋模板並排、按鈕一行） */
+@media (max-width:700px){
+  .pub-tbl thead{display:none}
+  .pub-tbl,.pub-tbl tbody{display:block}
+  .pub-tbl tr.pub-tr{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr);grid-template-areas:"n name name" "n st gen" "n at at" "n tpl tpl" "n act act";gap:6px 8px;padding:10px 4px;border-bottom:1px solid var(--line)}
+  .pub-tbl tr.pub-tr td{display:block;padding:0;border:0;min-width:0}
+  .pub-tbl .pt-n{grid-area:n;font-weight:700;color:var(--mut);padding-top:2px}
+  .pub-tbl .pt-name{grid-area:name}
+  .pub-tbl .pt-st{grid-area:st;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+  .pub-tbl .pt-st br{display:none}
+  .pub-tbl .pt-gen{grid-area:gen;align-self:center;text-align:right}
+  .pub-tbl .pt-at{grid-area:at}
+  .pub-tbl .pt-tpl{grid-area:tpl}
+  .pub-tbl .pt-act{grid-area:act;display:flex;flex-wrap:wrap;gap:6px}
+  .pub-tbl input,.pub-tbl select{min-width:0;margin:0;min-height:40px;padding:6px 10px}
+  .pub-tbl .pt-act button{min-height:36px;padding:0 10px;font-size:.8125rem}
+  /* 卡片：縮小間距，時間與模板的標題改成小字放在欄位上方 */
+  .pub-card{padding:12px 12px 10px}
+  .pub-card .pub-set{gap:6px}
+  .pub-card .pub-set label{font-size:.8125rem;color:var(--mut);margin:0}
+  .pub-card .pub-set input,.pub-card .pub-set select{margin-top:2px;min-height:40px;padding:6px 10px}
+  .pub-card>p{margin:6px 0}
+  .pub-card .acts{margin-top:6px}
+  .pub-card .acts button{min-height:36px}
+}
+@media (max-width:700px){.pub-tbl .pt-st .muted{white-space:nowrap}}

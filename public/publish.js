@@ -79,7 +79,10 @@ function pubHostHtml() {
 }
 // 發文電腦：每分鐘輕量檢查雲端（只讀版本時間），有新資料才同步下來（不會定時回報在線，要知道就按「測試連線」）
 setInterval(async () => {
-  if (!pubIsHost() || syncing || location.protocol === 'file:') return;
+  if (!pubIsHost() || location.protocol === 'file:') return;
+  // 發文結果：網頁在背景時不會觸發 focus，每分鐘向擴充功能拿一次（只在本機，不用網路）；有變化 pubSave 會自動同步回雲端
+  await pubPull().catch(() => {});
+  if (syncing) return;
   try {
     const hd = {}; if (S.accessCode) hd['x-access-code'] = S.accessCode;
     const j = await (await fetch('/api/data?check=1', { headers: hd, cache: 'no-store' })).json();
@@ -130,27 +133,43 @@ async function pubGen(r, btn) {
     const p1 = t(v.post1) || t(v.first), p2 = t(v.post2) || t(v.second);
     return p1.trim() && (p2.trim() || thInline(tpl || v.template)) ? { ...v, p1, p2 } : null;
   };
+  // 有附圖：跟串文發布一樣以圖片為主（數字、價格、期限照圖片），同時請 AI 規劃圈重點與標籤文字；沒附圖才不寫價格
   const ids = (r.imgs || []).map((x) => x.id);
-  const images = (await Promise.all((await Promise.all(ids.map(pubImgGet))).map((d) => (d ? pubImgAi(d) : null)))).filter(Boolean);
-  if (images.length < ids.length) throw new Error('有圖片讀不到（可能還沒同步到雲端），請重新選圖片或稍後再試');
-  const once = async () => { const j = await ai('thread_post', { note: `${pubNoPrice(r.note)}
-（不要寫任何價格或金額）`, mall: mallOf(r.url), images, tpl }, btn); return norm(j.json || looseJSON(j.text)); };
+  const datas = await Promise.all(ids.map(pubImgGet));
+  if (datas.some((d) => !d)) throw new Error('有圖片讀不到（可能還沒同步到雲端），請重新選圖片或稍後再試');
+  const imgs = await Promise.all(datas.map((d) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok({ name: '', ai: thCanvas(im, 1024), br: thCanvas(im, 1200), post: thCanvas(im, 2048) }); im.onerror = () => no(new Error('圖片讀不出來，請換一張')); im.src = d; })));
+  const aiOf = (cv) => ({ mime: 'image/jpeg', data: cv.toDataURL('image/jpeg', 0.8).split(',')[1] });
+  const mark = (im) => ai('thread_marks', { images: [im] }).then((j) => { const v = j.json || looseJSON(j.text); if (!v) throw new Error('bad'); return v; });
+  const images = imgs.map((m) => aiOf(m.ai));
+  const marksP = Promise.all(images.map((im) => mark(im).catch(() => mark(im)).catch(() => ({ failed: true }))));   // 和寫串文同時進行
+  const note = ids.length ? pubNoPrice(r.note) : `${pubNoPrice(r.note)}
+（不要寫任何價格或金額）`;
+  const once = async () => { const j = await ai('thread_post', { note, mall: mallOf(r.url), images, tpl }, btn); return norm(j.json || looseJSON(j.text)); };
   let o = null;
   try { o = await once(); } catch (e) { if (e.status !== 504) throw e; }
   if (!o) o = await once();   // 格式不完整或逾時：再試一次
+  const marks = await marksP;
   if (!o) throw new Error('AI 回傳的格式不完整，請稍後再試');
   const tp = ['A', 'C', 'D', 'E', 'F'].includes(tpl) ? tpl : (['A', 'C', 'D', 'E', 'F'].includes(o.template) ? o.template : 'A');
   const s = (v, n) => String(v ?? '').trim().slice(0, n);
   const post2raw = thInline(tp) ? thReplyFor(tp, s(o.kw, 20).replace(/[「」"]/g, '')) : thClean(s(o.p2, 800));
   r.tplUsed = tp;
   r.post1 = thDot(thNoAff(thMeta(thClean(s(o.p1, 1500)), !ids.length)));
-  // AI 選用的圖片與順序；AI 從圖片讀到的數字（發文前檢查用）
+  // 發布用圖片：照串文發布的做法畫上圈選、標籤文字、領券步驟（AI 選用的、依它排的順序）
+  pubImgDrop((r.imgOut || []).map((x) => x.id)); r.imgOut = [];
   if (ids.length) {
-    const src = Array.isArray(o.images) ? o.images : [], at = (k) => src.find((x) => Number(x?.index) === k) || {};
-    let use = ids.map((id, k) => ({ id, k, g: at(k) })).filter((x) => x.g.use !== false).sort((a, c) => (Number(a.g.order) || 99) - (Number(c.g.order) || 99) || a.k - c.k).map((x) => x.id);
-    if (!use.length) use = ids.slice();
-    r.imgUse = use;
-  } else r.imgUse = [];
+    o._marks = marks;
+    const keep = th.imgs; let outs = [];
+    try {
+      th.imgs = imgs;
+      const pics = thPicsFrom(o, imgs.length);
+      if (!pics.some((p) => p.use)) pics.forEach((p) => { p.use = true; });
+      thPrep(pics);
+      outs = pics.filter((p) => p.use).sort((a, c) => a.order - c.order).map((p) => { const cv = document.createElement('canvas'); thRender(cv, p.k, p); return cv.toDataURL('image/jpeg', 0.9); });
+    } finally { th.imgs = keep; }
+    for (const data of outs) { const iid = 'img_' + uid(); await pubIdbDo('readwrite', (st) => st.put(data, iid)); r.imgOut.push({ id: iid, up: await pubImgUp(iid, data) }); }
+  }
+  r.imgUse = [];
   r.facts = (Array.isArray(o.facts) ? o.facts : []).map((x) => s(x, 200)).filter(Boolean).slice(0, 12);
   r.post2 = thDot(thPost2({ aff: r.url, thread: { post2: post2raw } }));
   r.warn = (Array.isArray(o.warnings) ? o.warnings : []).map((x) => s(x, 200)).filter(Boolean).slice(0, 6);
@@ -191,11 +210,14 @@ const pubImgAi = (data) => new Promise((ok) => {
   im.onerror = () => ok(null); im.src = data;
 });
 // 要放進第二則的圖片：AI 選用的（依它排的順序）；之後才加的圖還沒重新產生就全部放
-const pubImgUse = (r) => { const ids = (r.imgs || []).map((x) => x.id), use = (r.imgUse || []).filter((id) => ids.includes(id)); return use.length && !r.stale ? use : ids; };
+// 發布用圖片：產生串文時畫好的（已圈重點、加標籤），依 AI 排的順序
+const pubImgUse = (r) => (r.imgOut || []).map((x) => x.id);
+// 有選圖片但還沒有對應的發布用圖片（之後才加圖、改過圖）→ 要重新產生
+const pubImgNeed = (r) => !!r.imgs?.length && (!r.imgOut?.length || !!r.stale);
 // 還沒傳到雲端的圖補傳（排入排程交給發文電腦前）
 async function pubImgEnsure(L) {
   let bad = 0;
-  for (const r of L) for (const x of r.imgs || []) if (!x.up) { const d = await pubImgGet(x.id); if (d && await pubImgUp(x.id, d)) x.up = true; else bad++; }
+  for (const r of L) for (const x of [...(r.imgs || []), ...(r.imgOut || [])]) if (!x.up) { const d = await pubImgGet(x.id); if (d && await pubImgUp(x.id, d)) x.up = true; else bad++; }
   return bad;
 }
 
@@ -214,7 +236,7 @@ ${p2}`, bad = [];
   if (!r.url || !p2.includes(r.url)) bad.push('第二則沒有分潤連結');
   if (/https?:\/\//.test(p1)) bad.push('第一則有網址（連結只能放第二則）');
   const price = both.match(/NT\$\s?\d|\$\s?\d[\d,]*|\d[\d,]*\s*(元|塊)(?![旦宵素])|售價|定價|原價|特價\s*\d|價格[：:]/);
-  if (price) bad.push(`寫了價格「${price[0]}」`);
+  if (price && !r.imgs?.length) bad.push(`寫了價格「${price[0]}」`);   // 有附圖時以圖片為主，可以寫圖上的價格
 
   // ① 資訊是否符合：數字要在補充說明／商品名稱裡找得到（10 以下的小數字當作「3 件事」這類寫法，不檢查）
   const nums = (t) => (String(t).replace(/https?:\/\/\S+/g, '').replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(\.\d+)?/g) || []).map((x) => String(Number(x)));
@@ -238,7 +260,7 @@ ${p2}`, bad = [];
   if (/[\p{Co}]|[\x00-\x08\x0B-\x1F\x7F]/u.test(both)) bad.push('有看不見的控制字元');
   const alien = both.match(/[^\p{Script=Han}\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}\p{Script=Bopomofo}]/u);
   if (alien) bad.push(`有怪字「${alien[0]}」（日文、韓文或其他語言的字）`);
-  const simp = both.match(/[们这个说为发买卖价东边时会来对么没还进关开现实点优惠质产图样让给觉试员单数号]/);
+  const simp = both.match(/[们这个说为发买卖价东边时会来对么没还进关开现实点优质产图样让给觉试员单数号]/);
   if (simp) bad.push(`有簡體字「${simp[0]}」`);
   const rep = both.match(/([\p{Script=Han}A-Za-z])\1{3,}/u);
   if (rep) bad.push(`同一個字連打太多次「${rep[0]}」`);
@@ -247,6 +269,7 @@ ${p2}`, bad = [];
 
 /* ---------- 送到 Threads（擴充功能自動填好兩則並按發佈） ---------- */
 async function pubSend(r) {
+  if (pubImgNeed(r)) throw new Error('圖片改過了，還沒重新產生串文，這篇沒有發布');
   const use = pubImgUse(r), images = (await Promise.all(use.map(pubImgGet))).filter(Boolean);
   if (images.length < use.length) throw new Error('有圖片讀不到（可能還沒同步到雲端），這篇沒有發布');
   const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images, autoPost: true, pubId: r.id }, 20000);
@@ -256,7 +279,7 @@ async function pubRun(id, btn) {
   const L = pubList(), r = L.find((x) => x.id === id); if (!r) return;
   try {
     let fresh = false;
-    if (!r.post1) { r.status = 'gen'; pubSave(L); pubDraw(); await pubGen(r, btn); fresh = true; }
+    if (!r.post1 || pubImgNeed(r)) { r.status = 'gen'; pubSave(L); pubDraw(); await pubGen(r, btn); r.stale = false; fresh = true; }
     let bad = pubCheck(r);
     // 這次才產生的（不是你改過的）檢查沒過：自動重新產生一次
     if (bad.length && fresh) { await pubGen(r, btn); bad = pubCheck(r); }
@@ -307,9 +330,9 @@ const pubTpl = (r) => `<select data-pid="${esc(r.id)}" data-f="tpl"${pubLock(r) 
 const pubGenTxt = (r) => (!r.post1 ? '時間到才產生' : r.status !== 'posted' && pubCheck(r).length ? '<span class="err">⚠️ 檢查沒過，時間到不會發</span>' : `已產生${r.stale ? '（改過設定，建議重新產生）' : ''}`);
 function pubTable(L) {
   return `<div class="tw"><table class="pub-tbl"><thead><tr><th>#</th><th>商品／活動</th><th>發布時間</th><th>串文模板</th><th>串文</th><th>狀態</th><th>操作</th></tr></thead><tbody>
-    ${L.map((r, k) => `<tr class="pub-tr st-${r.status}"><td>${k + 1}</td>
-      <td><b>${esc(r.name)}</b>${r.imgs?.length ? ` <span class="tag">🖼️${r.imgs.length}</span>` : ''}<br><span class="muted sm">${PUB_SRC[r.src] || ''}</span>${r.err && r.status !== 'posted' ? `<br><span class="err sm">${esc(r.err)}</span>` : ''}</td>
-      <td>${pubTime(r)}</td><td>${pubTpl(r)}</td><td class="sm">${pubGenTxt(r)}</td><td>${pubBadge(r)}${r.status === 'posted' && pubPostedAt(r) ? `<br><span class="muted sm">${esc(pubPostedAt(r))}</span>` : ''}</td><td class="cp-tacts">${pubActs(r)}</td></tr>`).join('')}
+    ${L.map((r, k) => `<tr class="pub-tr st-${r.status}"><td class="pt-n">${k + 1}</td>
+      <td class="pt-name"><b>${esc(r.name)}</b>${r.imgs?.length ? ` <span class="tag">🖼️${r.imgs.length}</span>` : ''}<br><span class="muted sm">${PUB_SRC[r.src] || ''}</span>${r.err && r.status !== 'posted' ? `<br><span class="err sm">${esc(r.err)}</span>` : ''}</td>
+      <td class="pt-at">${pubTime(r)}</td><td class="pt-tpl">${pubTpl(r)}</td><td class="sm pt-gen">${pubGenTxt(r)}</td><td class="pt-st">${pubBadge(r)}${r.status === 'posted' && pubPostedAt(r) ? `<br><span class="muted sm">${esc(pubPostedAt(r))}</span>` : ''}</td><td class="cp-tacts pt-act">${pubActs(r)}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 function pubCards(L) {
@@ -359,10 +382,11 @@ function pubDlg(id) {
       <label>串文模板${pubTpl(r)}</label>
       <label>補充說明（AI 依這段寫；沒寫的數字不會亂編）<textarea data-pid="${esc(r.id)}" data-f="note" rows="4"${ro}>${esc(r.note || '')}</textarea></label>
       <div class="pub-imgs"><b>圖片（選填，最多 ${PUB_IMG_MAX} 張）</b>
-        <p class="hint">跟串文發布一樣：AI 會看圖片寫串文（數字、期限以圖片為準），選用的圖片依序放在第二則。沒有圖片就只照補充說明寫。</p>
-        <div class="pub-thumbs">${(r.imgs || []).map((x, k) => { const on = pubImgUse(r).includes(x.id); return `<figure class="${r.post1 && !r.stale && !on ? 'off' : ''}"><img data-img="${esc(x.id)}" alt="圖片 ${k + 1}"><figcaption>${r.post1 && !r.stale ? (on ? `第二則第 ${pubImgUse(r).indexOf(x.id) + 1} 張` : 'AI 沒選用') : `圖片 ${k + 1}`}${x.up ? '' : '｜⚠️ 未上傳'}</figcaption>${ro ? '' : `<button type="button" class="ghost" data-act="pubImgDel" data-id="${esc(r.id)}" data-img="${esc(x.id)}" aria-label="移除圖片 ${k + 1}">✕</button>`}</figure>`; }).join('')}</div>
+        <p class="hint">跟串文發布一樣：AI 會看圖片寫串文、圈重點、加標籤文字，選用的圖片依序放在第二則。有圖片時以圖片為主（數字、價格、期限照圖片）；沒有圖片就只照補充說明寫，也不寫價格。</p>
+        <div class="pub-thumbs">${(r.imgs || []).map((x, k) => `<figure><img data-img="${esc(x.id)}" alt="原圖 ${k + 1}"><figcaption>原圖 ${k + 1}${x.up ? '' : '｜⚠️ 未上傳'}</figcaption>${ro ? '' : `<button type="button" class="ghost" data-act="pubImgDel" data-id="${esc(r.id)}" data-img="${esc(x.id)}" aria-label="移除原圖 ${k + 1}">✕</button>`}</figure>`).join('')}</div>
+        ${r.imgOut?.length && !pubImgNeed(r) ? `<b class="sm">發布用圖片（已圈重點、加標籤，依序放在第二則）</b><div class="pub-thumbs out">${r.imgOut.map((x, k) => `<figure><a data-imgfull="${esc(x.id)}" title="看大圖"><img data-img="${esc(x.id)}" alt="發布用圖片 ${k + 1}"></a><figcaption>第二則第 ${k + 1} 張${x.up ? '' : '｜⚠️ 未上傳'}</figcaption></figure>`).join('')}</div>` : ''}
         ${ro || (r.imgs || []).length >= PUB_IMG_MAX ? '' : `<label class="btn pub-imgpick">🖼️ 選擇圖片<input type="file" accept="image/*" multiple hidden data-pubimg="${esc(r.id)}"></label>`}
-        ${r.imgs?.length && r.post1 && r.stale ? '<p class="err sm">圖片改過了，請按「重新產生」讓 AI 看新的圖片。</p>' : ''}
+        ${r.post1 && pubImgNeed(r) ? '<p class="err sm">圖片改過了，請按「重新產生」：AI 會重新看圖、圈重點（排程時間到也會自動重新產生）。</p>' : ''}
       </div>
       ${r.post1 ? `<p class="muted sm">已產生（模板 ${esc(thTplName(r.tplUsed || 'A'))}）。發布時用下面這份，可以直接修改。</p>
         <label>第一則<textarea data-pid="${esc(r.id)}" data-f="post1" rows="8"${ro}>${esc(r.post1)}</textarea></label>
@@ -375,6 +399,11 @@ function pubDlg(id) {
   if (!d.open) d.showModal();
   $$('img[data-img]', d).forEach(async (im) => { const u = await pubImgGet(im.dataset.img); if (u) im.src = u; else im.alt = '讀不到這張圖片'; });
 }
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest?.('[data-imgfull]'); if (!a) return;
+  const u = await pubImgGet(a.dataset.imgfull); if (!u) return;
+  const w = window.open(); if (w) { w.document.title = '發布用圖片'; const im = w.document.createElement('img'); im.src = u; im.style.maxWidth = '100%'; w.document.body.append(im); }
+});
 // 選擇圖片：縮圖後存本機並上傳雲端
 document.addEventListener('change', async (e) => {
   const id = e.target.dataset?.pubimg; if (!id) return;
@@ -493,10 +522,10 @@ Object.assign(ACT, {
   async pubDel(b) {
     const L = pubList(), r = L.find((x) => x.id === b.dataset.id); if (!r) return;
     if (!confirm(`從發布清單移除「${r.name}」？`)) return;
-    pubImgDrop((r.imgs || []).map((x) => x.id));
+    pubImgDrop([...(r.imgs || []), ...(r.imgOut || [])].map((x) => x.id));
     pubSave(L.filter((x) => x !== r)); if (r.status === 'sched') await pubSync(true); pubDraw();
   },
-  pubClearDone() { const L = pubList(); pubImgDrop(L.filter((r) => r.status === 'posted').flatMap((r) => (r.imgs || []).map((x) => x.id))); pubSave(L.filter((r) => r.status !== 'posted')); pubDraw(); },
+  pubClearDone() { const L = pubList(); pubImgDrop(L.filter((r) => r.status === 'posted').flatMap((r) => [...(r.imgs || []), ...(r.imgOut || [])].map((x) => x.id))); pubSave(L.filter((r) => r.status !== 'posted')); pubDraw(); },
 });
 
 // 從其他頁回來時更新結果；擴充功能發完一篇會通知這頁
