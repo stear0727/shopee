@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Tomatopick → Threads 自動填文",
+  "version": "1.5.1",
+  "description": "Tomatopick：自動發布到 Threads（填好兩則、可自動按發佈），以及發布清單的定時發文。",
+  "permissions": [
+    "storage",
+    "debugger",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://splendid-unicorn-08007e.netlify.app/*",
+        "http://localhost:8888/*"
+      ],
+      "js": [
+        "site.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.threads.com/*",
+        "https://www.threads.net/*"
+      ],
+      "js": [
+        "threads.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

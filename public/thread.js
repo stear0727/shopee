@@ -24,6 +24,8 @@ function thCanvas(im, max) {
 const thItem = () => items.find((x) => x.id === store.get(thCtx() === 'trend' ? 'trLast' : 'thLast', ''));
 const thMall = (i) => (mallOf(i?.aff) === 'coupang' ? '酷澎' : '蝦皮');
 // 使用者要求：所有貼文、回覆都不出現「分潤連結」等文字（AI 偶爾還是會寫，這裡統一去掉）
+// 沒有圖片時 AI 偶爾把「補充說明沒有提到…」這種說明寫進貼文，整行去掉
+const thMeta = (t, on) => (on ? String(t).split('\n').filter((x) => !/補充說明|沒有附圖|沒有提到|未提供/.test(x)).join('\n').replace(/\n{3,}/g, '\n\n').trim() : t);
 const thNoAff = (t) => String(t ?? '').split('\n').filter((x) => !/^\s*(本篇|本文|此篇)?含.{0,8}分潤連結\s*$/.test(x))
   .map((x) => x.replace(/[（(]\s*(含)?分潤(連結)?\s*[)）]/g, '').replace(/#?(含)?分潤連結/g, '').replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 // 串文模板：A／C 由 AI 挑或手動指定；D／E／F 依使用者提供的範例（第一則留言由系統固定產生）
@@ -34,7 +36,9 @@ const TH_TPL = { '': ['自動', 'AI 依圖片在 A、C 之間挑'], A: ['A 活�
 const thTplName = (t) => (TH_TPL[t] || TH_TPL.A)[0];
 const thInline = (t) => t === 'D' || t === 'E' || t === 'F';
 // 每行去掉頭尾空白，連續空行縮成一行
-const thClean = (t) => t.split(/\r?\n/).map((x) => x.trim()).join('\n').replace(/\n{3,}/g, '\n\n');
+// 使用者不想要「・」：行首的列點符號拿掉，句中的改成「、」
+const thDot = (t) => String(t ?? '').split('\n').map((x) => x.replace(/^\s*[・•·]\s*/, '').replace(/\s*[・•·]\s*/g, '、').replace(/開頭[＋+]\s*/g, '')).join('\n');   // 也拿掉 AI 偶爾照抄的模板說明字「開頭＋」
+const thClean = (t) => thDot(t).split(/\r?\n/).map((x) => x.trim()).join('\n').replace(/\n{3,}/g, '\n\n');
 // D／E／F 的第一則留言照使用者的範例固定產生（不交給 AI，格式才不會跑掉）
 const thReplyFor = (t, kw) => t === 'D' ? `連結在這${kw ? `（也可以直接搜「${kw}」）` : ''}
 👉 ${TOKEN}`
@@ -48,7 +52,8 @@ function thPost2(i) {
   const lines = thNoAff(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd());
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.some((x) => x.includes(TOKEN))) lines.push(TOKEN);
-  return lines.map((x) => x.split(TOKEN).join(url)).join('\n');
+  // AI 偶爾在 {{BRIDGE_URL}} 後面黏上字（例如「{{BRIDGE_URL}}0」），會讓連結壞掉：連結後面一律空一格再接文字，黏著的英數字直接拿掉
+  return lines.map((x) => x.replace(/\{\{BRIDGE_URL\}\}[A-Za-z0-9_\-/.]+/g, TOKEN).split(TOKEN).join(url)).join('\n');
 }
 // 要發的圖片（依順序）；不用的放最後
 const thPics = (i) => (i.thread?.pics || []).slice().sort((a, b) => (b.use - a.use) || (a.order - b.order));
@@ -253,7 +258,7 @@ function renderThread() {
     <p class="err" id="thUrlErr" hidden></p>
     <div class="th-up">
       <label class="btn">${th.imgs.length ? '重新選擇圖片' : '選擇圖片'}<input class="vh" type="file" id="thPhoto" accept="image/*" multiple></label>
-      <span class="muted">優惠活動頁、優惠券或商品頁截圖，最多 ${TH_MAX} 張（可一次選多張）</span>
+      <span class="muted">選填：優惠活動頁、優惠券或商品頁截圖，最多 ${TH_MAX} 張（可一次選多張）；不放圖片就照「補充說明」寫</span>
     </div>
     <p class="err" id="thPhotoErr" hidden></p>
     ${th.imgs.length ? `<div class="th-thumbs">${th.imgs.map((m, k) => `<figure><img data-k="${k}" alt="圖片 ${k + 1}"><figcaption>圖 ${k + 1}</figcaption></figure>`).join('')}</div>` : ''}
@@ -267,6 +272,7 @@ function renderThread() {
   thFill();
 }
 function thPicsHtml(i) {
+  if (!i.thread?.pics?.length) return `<p class="muted">這則沒有圖片。</p>`;
   if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>`;
   const pics = thPics(i); let n = 0;
   return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。紅圈是 AI 圈的重點，一樣可以拖曳移動、拉白點縮放，或按「＋圈重點」自己加。白點與虛線只在這裡顯示，下載的圖不會有。${thMobile() ? '手機按「下載」會開啟分享選單，點「儲存影像」就直接存進相簿。' : ''}</p><div class="th-pics">${pics.map((p) => {
@@ -288,7 +294,7 @@ function thOutHtml() {
   return `<div class="card th-out">
     <h2>產生結果：${esc(i.name)} <span class="th-tpl">模板 ${esc(thTplName(t.template))}</span></h2>
     ${t.warnings?.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${list(t.warnings)}</ul></div>` : ''}
-    <h3>① 第一則貼文（附圖、不放連結）</h3>
+    <h3>① 第一則貼文（不放連結）</h3>
     <textarea id="thPost" rows="10"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thPost">複製第一則</button></div>
     <h3>② 要發的圖片</h3>
@@ -306,10 +312,70 @@ function thOutHtml() {
     <div class="acts"><button type="button" data-act="thCopyTags">複製全部 Hashtag</button></div>
     <p class="hint">Threads 一則貼文只能有 1 個主題標籤，可挑一個放進貼文；全部 5 個可用在 Instagram、Facebook 等平台。</p>` : ''}
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從圖片讀到、文案用到的數字與日期</summary><ul>${list(t.facts)}</ul></details>` : ''}
-    <p class="hint">發文順序：先發第一則（貼上文字＋依順序附上圖片），再到自己的貼文底下回覆第二則。</p>
+    <p class="hint">發文順序：第一則只放文字；在同一個編輯頁按「新增到串文」加第二則（文字＋依順序貼上圖片），兩則一起發佈。</p>
+    <div class="th-pub${thMobile() ? ' off' : ''}">
+      <div class="th-pub-head">
+        <h3>🚀 自動發布到 Threads</h3>
+        ${thMobile() ? '<span class="th-badge">手機不能用</span>' : document.documentElement.dataset.tpThreadsExt === '1' ? '<span class="th-badge ok">擴充功能已安裝</span>' : '<span class="th-badge">尚未安裝擴充功能</span>'}
+      </div>
+      <ol class="th-flow">
+        <li>填第一則</li><li>新增到串文</li><li>填第二則${thHas(i) && thPics(i).some((q) => q.use) ? '＋圖片' : ''}</li><li>發佈</li>
+      </ol>
+      ${thMobile() ? `<p class="hint">自動發布要靠電腦版 Chrome 的擴充功能。手機請用上面的複製按鈕與「下載全部要發的圖片」手動發文。</p>` : `<div class="th-pub-go">
+        <label class="th-auto"><input type="checkbox" id="thAutoPost"${store.get('thAutoPost', true) ? ' checked' : ''}><span>填好後自動按「發佈」<small>倒數 5 秒，按 Threads 右上角提示可取消</small></span></label>
+        <button type="button" class="pri" data-act="thPublish">自動發布到 Threads</button>
+      </div>
+      <details class="th-extneed" id="thExtNeed"${document.documentElement.dataset.tpThreadsExt === '1' ? ' hidden' : ''}>
+        <summary>怎麼安裝擴充功能（只要一次）</summary>
+        <ol class="th-steps">
+          <li>Chrome 網址列輸入 <code>chrome://extensions</code>。</li>
+          <li>開啟右上角的「開發人員模式」。</li>
+          <li>按「載入未封裝項目」，選 <code>C:\\claude_cc\\shoopee\\extension</code> 資料夾。</li>
+          <li>回到這頁重新整理。</li>
+        </ol>
+        <p class="hint">還沒裝好前，可以先用「剪貼簿接力」：每次切回這個分頁會自動複製下一項，你在 Threads 貼上即可。</p>
+        <div class="acts"><button type="button" data-act="thRelayStart">改用剪貼簿接力</button></div>
+      </details>`}
+      <div class="th-relay" id="thRelay" hidden>
+        <p class="th-relay-now" id="thRelayNow"></p>
+        <ol class="th-steps" id="thRelayList"></ol>
+        <div class="acts"><button type="button" data-act="thRelayPrev">← 上一項</button><button type="button" data-act="thRelayAgain">重新複製這一項</button><button type="button" data-act="thRelayNext">下一項 →</button></div>
+        <p class="hint">要貼的位置：第一則文字貼在第一則；在第一則下方按「新增到串文」加第二則，圖片和第二則文字都貼在第二則。${t.topic ? `主題選「${esc(t.topic)}」。` : ''}Threads 要求登入的話，登入後回來再按一次「自動發布到 Threads」。</p>
+      </div>
+    </div>
     <div class="acts"><button type="button" data-act="thNew">做下一則</button></div>
   </div>`;
 }
+// 剪貼簿接力：一次只能放一樣東西（瀏覽器限制），所以依序放，切回分頁時自動換下一項
+function thClipImg(k) {
+  const p = thItem()?.thread?.pics?.find((q) => q.k === k); if (!p || !th.imgs[k]) return Promise.reject(new Error('img'));
+  const cv = document.createElement('canvas'); thRender(cv, k, p);
+  const png = new Promise((ok, no) => cv.toBlob((x) => (x ? ok(x) : no(new Error('blob'))), 'image/png'));
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return Promise.reject(new Error('nosupport'));
+  return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);   // 直接交 Promise，Safari 才認得是點擊觸發
+}
+function thRelayCopy() {
+  const r = th.relay; if (!r) return; const it = r.list[r.n];
+  const job = it.k !== undefined ? thClipImg(it.k) : navigator.clipboard.writeText(it.text());
+  const key = thMobile() ? '，長按 →「貼上」' : '按 Ctrl＋V ';
+  const draw = (ok) => {
+    const box = $('#thRelay'); if (!box) return; box.hidden = false;
+    $('#thRelayList').innerHTML = r.list.map((x, j) => `<li class="${j < r.n ? 'done' : j === r.n ? 'now' : ''}">${j < r.n ? '✓ ' : j === r.n ? '👉 ' : ''}${esc(x.label)} → 貼到${esc(x.to)}</li>`).join('');
+    const nx = r.list[r.n + 1];
+    $('#thRelayNow').textContent = ok
+      ? `已複製「${it.label}」，到 Threads 的${it.to}${key}貼上。${nx ? `貼好後切回這個分頁，會自動複製「${nx.label}」。` : '這是最後一項，貼好後檢查兩則，由你按「發佈」。'}`
+      : `「${it.label}」沒有自動複製成功（瀏覽器不允許），請按「重新複製這一項」。${it.k !== undefined ? '還是不行的話，改用上面的「下載全部要發的圖片」。' : ''}`;
+  };
+  Promise.resolve(job).then(() => draw(true), () => draw(false));
+}
+function thRelayBack() {
+  const r = th.relay; if (!r || !r.away || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+  r.away = false; if (thItem()?.id !== r.id || !$('#thRelay')) return;
+  if (r.n < r.list.length - 1) { r.n++; thRelayCopy(); }
+}
+window.addEventListener('blur', () => { if (th.relay) th.relay.away = true; });
+document.addEventListener('visibilitychange', () => { if (!th.relay) return; if (document.visibilityState === 'hidden') th.relay.away = true; else setTimeout(thRelayBack, 150); });
+window.addEventListener('focus', () => setTimeout(thRelayBack, 150));
 // 文字與圖片用 JS 填入（避免把長文字塞進 HTML 屬性；CSP 也不允許行內樣式）
 function thFill() {
   const i = thItem(); if (!i?.thread?.post1) return;
@@ -412,8 +478,10 @@ Object.assign(ACT, {
     const url = $('#thUrl').value.trim(), note = $('#thNote').value.trim(), tpl = $('#thTpl')?.value || '';
     const eu = $('#thUrlErr'), ep = $('#thPhotoErr');
     const errU = !url ? '請輸入分潤連結' : !okDest(url) ? '只支援蝦皮或酷澎的分潤連結（shopee／shp.ee／coupang）' : '';
-    eu.textContent = errU; eu.hidden = !errU; ep.textContent = th.imgs.length ? '' : '請選擇圖片'; ep.hidden = !!th.imgs.length;
-    if (errU) { $('#thUrl').focus(); return; } if (!th.imgs.length) return;
+    // 圖片選填；沒有圖片時要靠補充說明寫
+    const errP = !th.imgs.length && !note ? '沒有圖片時，請在「補充說明」寫要推的商品或活動（例如名稱、優惠內容、期限）' : '';
+    eu.textContent = errU; eu.hidden = !errU; ep.textContent = errP; ep.hidden = !errP;
+    if (errU) { $('#thUrl').focus(); return; } if (errP) { $('#thNote')?.focus(); return; }
     const out = $('#thOut'); loading(out);
     let o;
     try {
@@ -439,8 +507,8 @@ Object.assign(ACT, {
     } catch (e) { showErr(out, e); return; }
     const str = (v, n) => String(v ?? '').trim().slice(0, n), arr = (a) => (Array.isArray(a) ? a : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 12);
     const pics = thPicsFrom(o, th.imgs.length);
-    if (!pics.some((p) => p.use)) pics[0].use = true;
-    const ck = Number.isInteger(o.cover?.index) && o.cover.index >= 0 && o.cover.index < th.imgs.length ? o.cover.index : (pics.slice().sort((a, c) => (c.use - a.use) || (a.order - c.order))[0].k);
+    if (pics.length && !pics.some((p) => p.use)) pics[0].use = true;
+    const ck = !pics.length ? null : Number.isInteger(o.cover?.index) && o.cover.index >= 0 && o.cover.index < th.imgs.length ? o.cover.index : (pics.slice().sort((a, c) => (c.use - a.use) || (a.order - c.order))[0].k);
     const title = str(o.cover?.title, 24).replace(/[\s。，、！？!?,.]+$/g, ''), subtitle = str(o.cover?.subtitle, 40);
     const name = title || note.slice(0, 40) || '串文發布';
     // 同一個分潤連結沿用清單裡的同一筆，否則新增一筆手動商品
@@ -449,7 +517,7 @@ Object.assign(ACT, {
     if (!i) { i = { id: 'man_' + uid(), manual: true, name, price: 0, category: '未分類', aff: url, shop: '', platform: 'threads', status: 'todo', queuedAt: now, createdAt: now, note: '' }; items.push(i); }
     const tp = tpl || (o.template === 'C' ? 'C' : 'A');
     const shots = thInline(tp) ? (Array.isArray(o.shots) ? o.shots : []).slice(0, 6).map((x) => ({ want: str(x?.want, 60), index: Number.isInteger(x?.index) && x.index >= 0 && x.index < th.imgs.length ? x.index : null })).filter((x) => x.want) : [];
-    i.thread = { template: tp, topic: thInline(tp) ? str(o.topic, 12).replace(/^#/, '') : '', shots, post1: thClean(str(o.post1.text, 1500)), post2: thInline(tp) ? thReplyFor(tp, str(o.kw, 20).replace(/[「」"]/g, '')) : str(o.post2.text, 800), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
+    i.thread = { template: tp, topic: thInline(tp) ? str(o.topic, 12).replace(/^#/, '') : '', shots, post1: thMeta(thClean(str(o.post1.text, 1500)), !th.imgs.length), post2: thInline(tp) ? thReplyFor(tp, str(o.kw, 20).replace(/[「」"]/g, '')) : thClean(str(o.post2.text, 800)), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
     thPrep(pics);
     setStatus(i, 'copy'); i.aiAt = now;
     store.set('thLast', i.id); th.for = i.id; save.i();
@@ -458,6 +526,42 @@ Object.assign(ACT, {
   },
   thCopy(b) { copy($(`#${b.dataset.t}`)?.value.trim(), b); },
   thCopyTopic(b) { const t = thItem()?.thread?.topic; if (t) copy(t, b); },
+  // 自動發布：開啟 Threads 發文框，並用「剪貼簿接力」依序複製第一則 → 圖片 → 第二則文字（每次切回這個分頁自動換下一項）
+  thPublish(b) {
+    const i = thItem(), post1 = thDot(thNoAff(($('#thPost')?.value || i?.thread?.post1 || '').trim()));
+    if (!post1) { toast('第一則是空的'); return; }
+    if (document.documentElement.dataset.tpThreadsExt !== '1') { const n = $('#thExtNeed'); if (n) { n.hidden = false; n.open = true; n.scrollIntoView({ block: 'nearest' }); } toast('還沒安裝擴充功能，請照下面的步驟裝一次'); return; }
+    const used = thHas(i) ? thPics(i).filter((q) => q.use) : [];
+    if (!used.length && i.thread?.pics?.length) toast('重新整理後原圖已不在，這次不會放圖片');
+    const images = used.map((p) => { const cv = document.createElement('canvas'); thRender(cv, p.k, p); return cv.toDataURL('image/jpeg', 0.92); });
+    const post2 = thDot(($('#thReply')?.value || '').trim());
+    const on = (e) => {
+      if (e.source !== window || e.data?.source !== 'tp-ext' || e.data.type !== 'ack') return;
+      window.removeEventListener('message', on); clearTimeout(tm); b.disabled = false;
+      toast(e.data.ok ? (autoPost ? '已開啟 Threads，填好後會倒數 5 秒自動發佈' : '已開啟 Threads，正在自動填寫；填好後請檢查並按「發佈」') : `擴充功能沒有回應：${e.data.error || '請重新整理後再試'}`);
+    };
+    const tm = setTimeout(() => { window.removeEventListener('message', on); b.disabled = false; toast('擴充功能沒有回應，請到 chrome://extensions 重新載入它，再重新整理這頁'); }, 8000);
+    window.addEventListener('message', on); b.disabled = true;
+    const autoPost = !!$('#thAutoPost')?.checked; store.set('thAutoPost', autoPost);
+    window.postMessage({ source: 'tomatopick', type: 'threads-post', post1, post2, images, autoPost }, location.origin);
+  },
+  thRelayStart() {
+    const i = thItem(), text = thNoAff(($('#thPost')?.value || i?.thread?.post1 || '').trim());
+    if (!text) { toast('第一則是空的'); return; }
+    const used = thHas(i) ? thPics(i).filter((q) => q.use) : [];
+    const list = [{ label: '第一則文字', to: '第一則', text: () => text },
+      ...used.map((p, n) => ({ label: `第 ${n + 1} 張圖`, to: '第二則', k: p.k })),
+      { label: '第二則文字', to: '第二則', text: () => ($('#thReply')?.value || '').trim() }];
+    th.relay = { id: i.id, list, n: 0, away: false };
+    thRelayCopy();
+    // 不帶文字：Threads 的發文連結遇到表情符號會變成「?」，一律用貼上的
+    const w = window.open('https://www.threads.com/intent/post', '_blank', 'noopener');
+    if (w === null) toast('Threads 沒有跳出的話，請允許這個網站開啟彈出視窗');
+    if (!used.length && thHas(i) === false && i.thread?.pics?.length) toast('重新整理後原圖已不在，這次不會複製圖片');
+  },
+  thRelayPrev() { const r = th.relay; if (r && r.n > 0) { r.n--; thRelayCopy(); } },
+  thRelayNext() { const r = th.relay; if (r && r.n < r.list.length - 1) { r.n++; thRelayCopy(); } },
+  thRelayAgain() { thRelayCopy(); },
   thCopyTags(b) { const t = thItem()?.thread?.tags; if (t?.length) copy(t.join(' '), b); },
   thCopyUrl(b) { const i = thItem(); if (i) copy(i.aff, b); },
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },

@@ -604,3 +604,75 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .cp-rp{margin-top:12px}
 .cp-rp h3{margin:0 0 6px;font-size:.9375rem}
 #dlg .cat-tabs{margin:8px 0}
+/* 串文發布：自動發布到 Threads */
+.th-pub{margin-top:18px;padding:16px;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px;background:var(--card)}
+.th-pub.off{border-left-color:var(--line);opacity:.85}
+.th-pub-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.th-pub h3{margin:0;font-size:1.05rem}
+.th-badge{font-size:.78rem;padding:2px 10px;border-radius:999px;background:var(--accbg);color:var(--acc);white-space:nowrap}
+.th-badge.ok{background:transparent;color:var(--ok);border:1px solid var(--ok)}
+.th-flow{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:12px 0;padding:0;counter-reset:f}
+.th-flow li{counter-increment:f;font-size:.85rem;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--mut)}
+.th-flow li::before{content:counter(f) " ";font-weight:700;color:var(--acc)}
+.th-flow li+li{position:relative;margin-left:14px}
+.th-flow li+li::after{content:"→";position:absolute;left:-16px;top:50%;transform:translateY(-50%);color:var(--mut)}
+.th-pub-go{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;border-radius:10px;background:var(--bg)}
+.th-pub-go .pri{padding:10px 20px;font-size:1rem}
+.th-auto{display:flex;gap:10px;align-items:flex-start;margin:0;cursor:pointer}
+.th-auto input{margin-top:5px;width:18px;height:18px;accent-color:var(--acc)}
+.th-auto small{display:block;color:var(--mut);font-size:.8rem}
+.th-extneed{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px dashed var(--line)}
+.th-extneed summary{cursor:pointer;font-weight:600;color:var(--acc)}
+.th-steps{margin:10px 0 0;padding-left:1.4em;line-height:1.7}
+.th-steps li{margin-bottom:4px}
+.th-relay{margin-top:12px}
+.th-relay-now{font-weight:700;padding:10px 12px;border-radius:10px;background:var(--accbg);border:1px solid var(--acc)}
+.th-steps li.done{color:var(--mut)}
+.th-steps li.now{font-weight:700}
+@media (max-width:600px){.th-pub-go .pri{width:100%}}
+.th-pub+.acts{margin-top:12px}
+/* 發布清單 */
+.pub-head{margin-bottom:12px}
+.pub-fill{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0}
+.pub-fill label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mut)}
+.pub-row{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.pub-row.st-sched{border-left-color:var(--acc)}
+.pub-row.st-gen,.pub-row.st-sent{border-left-color:var(--warn)}
+.pub-row.st-fail{border-left-color:var(--bad)}
+.pub-row.st-posted{border-left-color:var(--ok)}
+.pub-top{display:flex;align-items:center;gap:10px}
+.pub-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accbg);color:var(--acc);font-weight:700;display:grid;place-items:center;font-size:.85rem}
+.pub-name{flex:1;min-width:0;display:flex;flex-direction:column}
+.pub-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pub-st{flex:none;font-size:.8rem;padding:2px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--mut)}
+.st-sched .pub-st{color:var(--acc);border-color:var(--acc)}
+.st-fail .pub-st{color:var(--bad);border-color:var(--bad)}
+.st-posted .pub-st{color:var(--ok);border-color:var(--ok)}
+.pub-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0}
+.pub-set label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mut)}
+.pub-more summary{cursor:pointer;color:var(--acc);font-size:.9rem}
+.pub-more textarea{width:100%;margin-top:6px}
+.pub-more label{display:block;margin-top:8px;font-size:.85rem;color:var(--mut)}
+.pub-done ul{margin:8px 0;padding-left:1.2em}
+.pub-tbl td{vertical-align:middle}
+.pub-tbl input,.pub-tbl select{min-width:150px}
+.pub-tr.st-posted,.pub-card.st-posted{opacity:.7}
+.pub-tr.st-posted td:first-child,.pub-card.st-posted{background:color-mix(in srgb,var(--ok) 6%,transparent)}
+.pub-card{border-left:4px solid var(--line)}
+.pub-card.st-sched{border-left-color:var(--acc)}
+.pub-card.st-gen,.pub-card.st-sent{border-left-color:var(--warn)}
+.pub-card.st-fail{border-left-color:var(--bad)}
+.pub-card.st-posted{border-left-color:var(--ok)}
+.pub-tr.st-sched .pub-st,.pub-card.st-sched .pub-st{color:var(--acc);border-color:var(--acc)}
+.pub-tr.st-fail .pub-st,.pub-card.st-fail .pub-st{color:var(--bad);border-color:var(--bad)}
+.pub-tr.st-posted .pub-st,.pub-card.st-posted .pub-st{color:var(--ok);border-color:var(--ok);font-weight:600}
+.pub-peek{font-size:.85rem;color:var(--mut);margin:4px 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pub-dlg label{display:block;margin-top:10px}
+.pub-dlg textarea,.pub-dlg select{width:100%}
+.pub-st{white-space:nowrap}
+/* 發布清單：「從／每隔／幫還沒設時間的排上時間」同一條線、同樣高度 */
+.pub-fill{align-items:flex-end}
+.pub-fill label{margin:0;gap:4px}
+.pub-fill input,.pub-fill select{margin:0;height:46px;box-sizing:border-box}
+.pub-fill button{margin:0;height:46px;align-self:flex-end;white-space:nowrap}
+@media (max-width:600px){.pub-fill label:first-child{flex:1 1 100%}.pub-fill label:first-child input{width:100%}.pub-fill button{flex:1}}

@@ -14,6 +14,7 @@
 <script src="thread.js" defer></script>
 <script src="coupang.js" defer></script>
 <script src="trend.js" defer></script>
+<script src="publish.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
@@ -30,6 +31,7 @@
   <a href="#cpgold" data-v="cpgold" title="酷澎特價"><span class="ic" aria-hidden="true">⚡</span><span class="lb">酷澎特價</span><span class="lb-s" aria-hidden="true">特價</span></a>
   <a href="#cpevent" data-v="cpevent" title="酷澎活動"><span class="ic" aria-hidden="true">🎉</span><span class="lb">酷澎活動</span><span class="lb-s" aria-hidden="true">活動</span></a>
   <a href="#thread" data-v="thread" title="串文發布"><span class="ic" aria-hidden="true">🧵</span><span class="lb">串文發布</span><span class="lb-s" aria-hidden="true">串文</span></a>
+  <a href="#publist" data-v="publist" title="發布清單"><span class="ic" aria-hidden="true">🗓️</span><span class="lb">發布清單</span><span class="lb-s" aria-hidden="true">排程</span></a>
   <a href="#trend" data-v="trend" title="趨勢貼文"><span class="ic" aria-hidden="true">📰</span><span class="lb">趨勢貼文</span><span class="lb-s" aria-hidden="true">趨勢</span></a>
   <a href="#video" data-v="video" title="影片製作"><span class="ic" aria-hidden="true">🎬</span><span class="lb">影片製作</span><span class="lb-s" aria-hidden="true">影片</span></a>
   <a href="#stats" data-v="stats" title="點擊統計"><span class="ic" aria-hidden="true">📊</span><span class="lb">點擊統計</span><span class="lb-s" aria-hidden="true">統計</span></a>
@@ -98,6 +100,13 @@
   <h1 tabindex="-1">串文發布</h1>
   <p class="hint">貼上分潤連結、選優惠活動頁／優惠券／商品頁截圖（最多 4 張），AI 依固定的兩段式串文架構產生：① 第一則貼文（鉤子，不放連結）② 要發的圖片 ③ 分潤連結 ④ 第二則串文（說明＋分潤連結＋「本篇含分潤連結」）。分潤連結不會傳給 AI。</p>
   <div id="thBody"></div>
+</section>
+
+<!-- 發布清單：商品／活動加入清單 → 設定時間 → 時間到自動產生串文並發到 Threads -->
+<section id="v-publist" class="view" hidden>
+  <h1 tabindex="-1">發布清單</h1>
+  <p class="hint">在酷澎熱銷／搜尋／特價／活動或蝦皮商品按「＋發布清單」把要推的商品、活動加進來，幫每一篇設定發布時間；時間到會自動用串文模板產生內容，透過擴充功能發到 Threads。</p>
+  <div id="pubBody"></div>
 </section>
 
 <section id="v-trend" class="view" hidden>
