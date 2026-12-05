@@ -67,6 +67,50 @@ async function pubGen(r, btn) {
   r.warn = (Array.isArray(o.warnings) ? o.warnings : []).map((x) => s(x, 200)).filter(Boolean).slice(0, 6);
 }
 
+/* ---------- 發文前檢查：有問題就不發，標成失敗並寫原因 ---------- */
+function pubCheck(r) {
+  const p1 = String(r.post1 || ''), p2 = String(r.post2 || ''), both = `${p1}
+${p2}`, bad = [];
+  const len = (t) => [...t.replace(/\s/g, '')].length;
+  if (len(p1) < 15) bad.push('第一則太短');
+  if ([...p1].length > 500) bad.push(`第一則超過 Threads 上限 500 字（${[...p1].length} 字）`);
+  if ([...p2].length > 500) bad.push(`第二則超過 Threads 上限 500 字（${[...p2].length} 字）`);
+  if (/【[^】]*】|\{\{[^}]*\}\}/.test(both)) bad.push('有沒換掉的【】或 {{ }} 佔位文字');
+  const meta = both.match(/補充說明|截圖|圖片|圖一|圖二|沒有提到|未提供|沒有附圖/);
+  if (meta) bad.push(`出現說明用的字「${meta[0]}」`);
+  if (!r.url || !p2.includes(r.url)) bad.push('第二則沒有分潤連結');
+  if (/https?:\/\//.test(p1)) bad.push('第一則有網址（連結只能放第二則）');
+  const price = both.match(/NT\$\s?\d|\$\s?\d[\d,]*|\d[\d,]*\s*(元|塊)(?![旦宵素])|售價|定價|原價|特價\s*\d|價格[：:]/);
+  if (price) bad.push(`寫了價格「${price[0]}」`);
+
+  // ① 資訊是否符合：數字要在補充說明／商品名稱裡找得到（10 以下的小數字當作「3 件事」這類寫法，不檢查）
+  const nums = (t) => (String(t).replace(/https?:\/\/\S+/g, '').replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(\.\d+)?/g) || []).map((x) => String(Number(x)));
+  const known = new Set([...nums(r.note || ''), ...nums(r.name || '')]);
+  const odd = [...new Set(nums(p1).concat(nums(p2)))].filter((x) => Number(x) > 10 && !known.has(x));
+  if (odd.length) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
+  const promo = both.match(/活動期間|限時|倒數|折價券|優惠券|折扣碼|滿額|買一送一|下殺|\d+\s*折/);
+  if (promo && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
+
+  // ② 格式是否正確
+  if (p1.split('\n').filter((x) => x.trim()).length < 3) bad.push('第一則少於 3 行，格式不對');
+  if (/\*\*|^#{1,6}\s|```|^\s*[-*]\s/m.test(both)) bad.push('有 Markdown 符號（** # ``` -）');
+  if (/["{}]\s*(post1|post2|template|warnings)\b|\b(post1|post2)\s*["：:]/i.test(both)) bad.push('混進 AI 的程式格式文字（post1／post2…）');
+  if (/\n\s*\n\s*\n/.test(both)) bad.push('有連續多個空行');
+  const en = both.replace(/https?:\/\/\S+/g, '').match(/[A-Za-z]+(\s+[A-Za-z]+){4,}/);
+  if (en) bad.push(`有一整段英文「${en[0].slice(0, 30)}」`);
+
+  // ③ 怪字：亂碼、簡體字、日韓等其他文字、控制字元、同一個字連打太多次
+  if (/�|â€|Ã[\x80-\xBF]|ï¼|ã€/.test(both)) bad.push('有亂碼');
+  if (/[\p{Co}]|[\x00-\x08\x0B-\x1F\x7F]/u.test(both)) bad.push('有看不見的控制字元');
+  const alien = both.match(/[^\p{Script=Han}\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}\p{Script=Bopomofo}]/u);
+  if (alien) bad.push(`有怪字「${alien[0]}」（日文、韓文或其他語言的字）`);
+  const simp = both.match(/[们这个说为发买卖价东边时会来对么没还进关开现实点优惠质产图样让给觉试员单数号]/);
+  if (simp) bad.push(`有簡體字「${simp[0]}」`);
+  const rep = both.match(/([\p{Script=Han}A-Za-z])\1{3,}/u);
+  if (rep) bad.push(`同一個字連打太多次「${rep[0]}」`);
+  return bad;
+}
+
 /* ---------- 送到 Threads（擴充功能自動填好兩則並按發佈） ---------- */
 async function pubSend(r) {
   const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images: [], autoPost: true, pubId: r.id }, 15000);
@@ -75,7 +119,12 @@ async function pubSend(r) {
 async function pubRun(id, btn) {
   const L = pubList(), r = L.find((x) => x.id === id); if (!r) return;
   try {
-    if (!r.post1) { r.status = 'gen'; pubSave(L); pubDraw(); await pubGen(r, btn); }
+    let fresh = false;
+    if (!r.post1) { r.status = 'gen'; pubSave(L); pubDraw(); await pubGen(r, btn); fresh = true; }
+    let bad = pubCheck(r);
+    // 這次才產生的（不是你改過的）檢查沒過：自動重新產生一次
+    if (bad.length && fresh) { await pubGen(r, btn); bad = pubCheck(r); }
+    if (bad.length) { r.stale = false; throw new Error(`發文前檢查沒過，沒有發布：${bad.join('；')}。請按「看／改串文」修改或重新產生後再排。`); }
     r.status = 'sent'; r.sentAt = new Date().toISOString(); r.err = ''; pubSave(L); pubDraw();
     await pubSend(r);
   } catch (e) { r.status = 'fail'; r.err = e.message || String(e); pubAsk('pub-fail', { pubId: r.id, msg: r.err }, 3000); }
@@ -119,7 +168,7 @@ function pubActs(r) {
 }
 const pubTime = (r) => `<input type="datetime-local" data-pid="${esc(r.id)}" data-f="at" value="${esc(r.at || '')}"${pubLock(r) ? ' disabled' : ''} aria-label="發布時間">`;
 const pubTpl = (r) => `<select data-pid="${esc(r.id)}" data-f="tpl"${pubLock(r) ? ' disabled' : ''} aria-label="串文模板">${Object.entries(TH_TPL).map(([v, t]) => `<option value="${v}"${(r.tpl || '') === v ? ' selected' : ''}>${esc(t[0])}</option>`).join('')}</select>`;
-const pubGenTxt = (r) => (r.post1 ? `已產生${r.stale ? '（改過設定，建議重新產生）' : ''}` : '時間到才產生');
+const pubGenTxt = (r) => (!r.post1 ? '時間到才產生' : r.status !== 'posted' && pubCheck(r).length ? '<span class="err">⚠️ 檢查沒過，時間到不會發</span>' : `已產生${r.stale ? '（改過設定，建議重新產生）' : ''}`);
 function pubTable(L) {
   return `<div class="tw"><table class="pub-tbl"><thead><tr><th>#</th><th>商品／活動</th><th>發布時間</th><th>串文模板</th><th>串文</th><th>狀態</th><th>操作</th></tr></thead><tbody>
     ${L.map((r, k) => `<tr class="pub-tr st-${r.status}"><td>${k + 1}</td>
@@ -174,6 +223,7 @@ function pubDlg(id) {
       ${r.post1 ? `<p class="muted sm">已產生（模板 ${esc(thTplName(r.tplUsed || 'A'))}）。發布時用下面這份，可以直接修改。</p>
         <label>第一則<textarea data-pid="${esc(r.id)}" data-f="post1" rows="8"${ro}>${esc(r.post1)}</textarea></label>
         <label>第二則<textarea data-pid="${esc(r.id)}" data-f="post2" rows="3"${ro}>${esc(r.post2)}</textarea></label>
+        ${r.status !== 'posted' && pubCheck(r).length ? `<div class="th-warn pub-bad"><b>❌ 發文前檢查沒過（時間到不會發）</b><ul>${pubCheck(r).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : r.status !== 'posted' ? '<p class="ok sm">✅ 發文前檢查通過</p>' : ''}
         ${r.warn?.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${r.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted sm">還沒產生串文：時間到會自動產生；想先看內容可以按「先產生串文」。</p>'}
       ${r.err && r.status !== 'posted' ? `<p class="err">${esc(r.err)}</p>` : ''}
     </div>
@@ -190,6 +240,7 @@ document.addEventListener('change', (e) => {
   pubSave(L);
   if (f === 'at' && r.status === 'sched') pubSync(true);
   if (f === 'tpl' || f === 'at') { const dlg = $('#dlg'); if (!dlg.open) pubDraw(); }
+  if ((f === 'post1' || f === 'post2') && $('#dlg').open) pubDlg(id);   // 改完重新檢查
 });
 // 視窗關掉時更新清單
 $('#dlg')?.addEventListener('close', () => { if (location.hash === '#publist') pubDraw(); });

@@ -676,3 +676,4 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .pub-fill input,.pub-fill select{margin:0;height:46px;box-sizing:border-box}
 .pub-fill button{margin:0;height:46px;align-self:flex-end;white-space:nowrap}
 @media (max-width:600px){.pub-fill label:first-child{flex:1 1 100%}.pub-fill label:first-child input{width:100%}.pub-fill button{flex:1}}
+.pub-dlg .ok{color:var(--ok);margin:8px 0}.pub-bad{border-color:var(--bad)}
