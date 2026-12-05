@@ -1,6 +1,6 @@
 'use strict';
 /* ========== 串文發布：分潤連結＋圖片 → 第一則貼文、要發的圖片（可多張、加重點文字）、橋接頁連結、第二則串文 ==========
- * 串文架構固定（模板 A 活動／優惠券預告、模板 C 收藏清單），由 /api/ai 的 thread_post 產生；
+ * 串文模板：A 活動／優惠券預告、C 收藏清單（AI 自動挑或手動指定），D 結帳頁省錢、E 評價整理、F 踩雷提醒（手動指定），由 /api/ai 的 thread_post 產生；
  * AI 在第二則留 {{BRIDGE_URL}}，這裡換成橋接網址，最後一行固定為「本篇含蝦皮／酷澎分潤連結」。
  * 每張要發的圖片由 AI 給重點標註文字與位置，這裡畫上去；文字可改、可拖曳移動、可新增刪除。
  * 第二則直接放分潤連結（不再建立橋接頁）。用到 app.js 的共用函式（$、esc、ai、items、save 等）。
@@ -24,6 +24,21 @@ function thCanvas(im, max) {
 const thItem = () => items.find((x) => x.id === store.get(thCtx() === 'trend' ? 'trLast' : 'thLast', ''));
 const thMall = (i) => (mallOf(i?.aff) === 'coupang' ? '酷澎' : '蝦皮');
 const thDisc = (i) => `本篇含${thMall(i)}分潤連結`;
+// 串文模板：A／C 第二則最後固定加揭露句；D／E／F 依使用者提供的範例，第一則留言裡已寫「（分潤連結）」，不另外加
+const TH_TPL = { '': ['自動', 'AI 依圖片在 A、C 之間挑'], A: ['A 活動／優惠券預告', '活動頁、優惠券截圖'], C: ['C 收藏清單', '含多間店或多個商品的截圖'],
+  D: ['D 結帳頁省錢', '圖1 結帳頁截圖（紅框圈實付金額，個資先遮）・圖2 商品頁評分與評價數・圖3 買家評價 2 則（遮名字）'],
+  E: ['E 評價整理', '圖1 商品頁評分與評價數・圖2 好評 2 則截圖・圖3 負評 1 則截圖'],
+  F: ['F 踩雷提醒', '圖1 1 星評價截圖拼圖（遮名字、不露出賣場名）・圖2 推薦的同類商品評價截圖'] };
+const thTplName = (t) => (TH_TPL[t] || TH_TPL.A)[0];
+const thInline = (t) => t === 'D' || t === 'E' || t === 'F';
+// 每行去掉頭尾空白，連續空行縮成一行
+const thClean = (t) => t.split(/\r?\n/).map((x) => x.trim()).join('\n').replace(/\n{3,}/g, '\n\n');
+// D／E／F 的第一則留言照使用者的範例固定產生（不交給 AI，格式才不會跑掉）
+const thReplyFor = (t, kw) => t === 'D' ? `連結在這（分潤連結${kw ? `，不想用的直接搜「${kw}」也一樣` : ''}）
+👉 ${TOKEN}`
+  : t === 'E' ? `商品連結（分潤）→ ${TOKEN}
+我自己沒用過這款，是整理評價的結果，有用過的歡迎補充`
+  : `我評價翻下來較穩的是這款（分潤連結）→ ${TOKEN}`;
 const thHas = (i) => th.for === i?.id && th.imgs.length > 0;   // 這次開啟頁面時選的圖片還在記憶體裡
 // 第二則：把 {{BRIDGE_URL}} 換成橋接網址（AI 漏掉就放在揭露句前），最後一行固定為揭露句
 function thPost2(i) {
@@ -31,7 +46,8 @@ function thPost2(i) {
   const lines = String(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.some((x) => x.includes(TOKEN))) lines.push(TOKEN);
-  return [...lines.map((x) => x.split(TOKEN).join(url)), disc].join('\n');
+  const out = lines.map((x) => x.split(TOKEN).join(url));
+  return (thInline(i.thread?.template) ? out : [...out, disc]).join('\n');
 }
 // 要發的圖片（依順序）；不用的放最後
 const thPics = (i) => (i.thread?.pics || []).slice().sort((a, b) => (b.use - a.use) || (a.order - b.order));
@@ -194,6 +210,8 @@ function renderThread() {
     </div>
     <p class="err" id="thPhotoErr" hidden></p>
     ${th.imgs.length ? `<div class="th-thumbs">${th.imgs.map((m, k) => `<figure><img data-k="${k}" alt="圖片 ${k + 1}"><figcaption>圖 ${k + 1}</figcaption></figure>`).join('')}</div>` : ''}
+    <label>串文模板<select id="thTpl">${Object.entries(TH_TPL).map(([k, v]) => `<option value="${k}"${store.get('thTpl', '') === k ? ' selected' : ''}>${esc(v[0])}</option>`).join('')}</select></label>
+    <p class="hint" id="thTplHint">建議圖片：${esc(TH_TPL[store.get('thTpl', '')]?.[1] || TH_TPL[''][1])}</p>
     <label>補充說明（選填，例如活動名稱；數字與期限仍以圖片為準）<input id="thNote" maxlength="300" value="${esc(keep.note)}"></label>
     <div class="acts"><button type="button" class="pri" id="thGoBtn" data-act="thGo">產生串文</button></div>
   </div>
@@ -220,7 +238,7 @@ function thOutHtml() {
   const i = thItem(), t = i?.thread; if (!t?.post1) return '';
   const list = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
   return `<div class="card th-out">
-    <h2>產生結果：${esc(i.name)} <span class="th-tpl">模板 ${esc(t.template === 'C' ? 'C 收藏清單' : 'A 活動／優惠券預告')}</span></h2>
+    <h2>產生結果：${esc(i.name)} <span class="th-tpl">模板 ${esc(thTplName(t.template))}</span></h2>
     ${t.warnings?.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${list(t.warnings)}</ul></div>` : ''}
     <h3>① 第一則貼文（附圖、不放連結）</h3>
     <textarea id="thPost" rows="10"></textarea>
@@ -230,9 +248,11 @@ function thOutHtml() {
     <h3>③ 分潤連結</h3>
     <p class="th-url">${esc(String(i.aff || '').replace(/^https?:\/\//, ''))}</p>
     <div class="acts"><button type="button" data-act="thCopyUrl">複製分潤連結</button></div>
-    <h3>④ 第二則串文（說明＋分潤連結＋揭露句）</h3>
+    <h3>④ ${thInline(t.template) ? '第一則留言（自己回覆在主文底下，放分潤連結）' : '第二則串文（說明＋分潤連結＋揭露句）'}</h3>
     <textarea id="thReply" rows="7"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thReply">複製第二則</button></div>
+    ${t.topic ? `<h3>主題標籤</h3><p class="th-tags"><span>${esc(t.topic)}</span></p><div class="acts"><button type="button" data-act="thCopyTopic">複製主題標籤</button></div><p class="hint">Threads 發文時在「新增主題」選這個主題（一則只能選 1 個）。</p>` : ''}
+    ${t.shots?.length ? `<details class="th-facts" open><summary>這個模板建議的圖片</summary><ul>${t.shots.map((x) => `<li>${esc(x.want)}：${x.index == null ? '<b>還沒有，建議補上</b>' : `圖 ${x.index + 1}`}</li>`).join('')}</ul></details>` : ''}
     ${t.tags?.length ? `<h3>Hashtag（${t.tags.length} 個）</h3>
     <p class="th-tags">${t.tags.map((x) => `<span>${esc(x)}</span>`).join(' ')}</p>
     <div class="acts"><button type="button" data-act="thCopyTags">複製全部 Hashtag</button></div>
@@ -337,7 +357,7 @@ async function thShare(files) {
 
 Object.assign(ACT, {
   async thGo(b) {
-    const url = $('#thUrl').value.trim(), note = $('#thNote').value.trim();
+    const url = $('#thUrl').value.trim(), note = $('#thNote').value.trim(), tpl = $('#thTpl')?.value || '';
     const eu = $('#thUrlErr'), ep = $('#thPhotoErr');
     const errU = !url ? '請輸入分潤連結' : !okDest(url) ? '只支援蝦皮或酷澎的分潤連結（shopee／shp.ee／coupang）' : '';
     eu.textContent = errU; eu.hidden = !errU; ep.textContent = th.imgs.length ? '' : '請選擇圖片'; ep.hidden = !!th.imgs.length;
@@ -353,10 +373,10 @@ Object.assign(ACT, {
       // 取出兩則貼文：容許備用模型把文字直接放在 post1／post2、或用其他常見欄位名稱
       const norm = (v) => { if (!v || typeof v !== 'object') return null; const t = (x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : typeof x?.content === 'string' ? x.content : '');
         const p1 = t(v.post1) || t(v.post_1) || t(v.first) || t(Array.isArray(v.posts) ? v.posts[0] : ''), p2 = t(v.post2) || t(v.post_2) || t(v.second) || t(Array.isArray(v.posts) ? v.posts[1] : '');
-        return p1.trim() && p2.trim() ? { ...v, post1: { text: p1 }, post2: { text: p2 } } : null; };
+        return p1.trim() && (p2.trim() || thInline(tpl)) ? { ...v, post1: { text: p1 }, post2: { text: p2 } } : null; };
       // 格式不對或逾時（504）就自動再產生一次（AI 忙碌時會改用較弱的備用模型，偶爾格式不完整）
       const post = async (retry = true) => {
-        try { const r = await ai('thread_post', { note, mall: mallOf(url), images }, b), v = norm(r.json || looseJSON(r.text)); if (v) return v; if (!retry) return null; }
+        try { const r = await ai('thread_post', { note, mall: mallOf(url), images, tpl }, b), v = norm(r.json || looseJSON(r.text)); if (v) return v; if (!retry) return null; }
         catch (e) { if (e.status !== 504 || !retry) throw e; }
         out.innerHTML = '<div class="card loading">AI 回應不完整，自動重新產生中…</div>'; return post(false);
       };
@@ -375,7 +395,9 @@ Object.assign(ACT, {
     const now = new Date().toISOString();
     let i = items.find((x) => x.aff === url && !isShop(x));
     if (!i) { i = { id: 'man_' + uid(), manual: true, name, price: 0, category: '未分類', aff: url, shop: '', platform: 'threads', status: 'todo', queuedAt: now, createdAt: now, note: '' }; items.push(i); }
-    i.thread = { template: o.template === 'C' ? 'C' : 'A', post1: str(o.post1.text, 1500), post2: str(o.post2.text, 800), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
+    const tp = tpl || (o.template === 'C' ? 'C' : 'A');
+    const shots = thInline(tp) ? (Array.isArray(o.shots) ? o.shots : []).slice(0, 6).map((x) => ({ want: str(x?.want, 60), index: Number.isInteger(x?.index) && x.index >= 0 && x.index < th.imgs.length ? x.index : null })).filter((x) => x.want) : [];
+    i.thread = { template: tp, topic: thInline(tp) ? str(o.topic, 12).replace(/^#/, '') : '', shots, post1: thClean(str(o.post1.text, 1500)), post2: thInline(tp) ? thReplyFor(tp, str(o.kw, 20).replace(/[「」"]/g, '')) : str(o.post2.text, 800), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
     thPrep(pics);
     setStatus(i, 'copy'); i.aiAt = now;
     store.set('thLast', i.id); th.for = i.id; save.i();
@@ -383,6 +405,7 @@ Object.assign(ACT, {
     thRedrawOut();
   },
   thCopy(b) { copy($(`#${b.dataset.t}`)?.value.trim(), b); },
+  thCopyTopic(b) { const t = thItem()?.thread?.topic; if (t) copy(t, b); },
   thCopyTags(b) { const t = thItem()?.thread?.tags; if (t?.length) copy(t.join(' '), b); },
   thCopyUrl(b) { const i = thItem(); if (i) copy(i.aff, b); },
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
@@ -419,6 +442,7 @@ function thAutoNote() {
 }
 document.addEventListener('input', (e) => {
   if (e.target.id === 'thUrl') thAutoNote();
+  if (e.target.id === 'thTpl') { store.set('thTpl', e.target.value); const h = $('#thTplHint'); if (h) h.textContent = `建議圖片：${(TH_TPL[e.target.value] || TH_TPL[''])[1]}`; }
   if (e.target.dataset?.thov) { const { k, o } = thP(e.target.dataset.thov); if (o) { o.t = e.target.value; clearTimeout(th.st); th.st = setTimeout(() => save.i(), 600); thDraw(k); } }
 });
 // 在圖上拖曳標註文字
