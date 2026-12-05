@@ -115,6 +115,37 @@ function thArrow(x, W, H, o) {
   path(); x.lineWidth = lw; x.strokeStyle = col; x.stroke(); head(); x.fillStyle = col; x.fill();
   x.restore();
 }
+// AI 給的圈選位置常有偏差：在附近找文字（和背景顏色差很多的像素），把框縮到剛好包住那一行字
+function thSnapText(k, b) {
+  const src = th.imgs[k]?.post; if (!src) return b;
+  const W = src.width, H = src.height, gw = 400, gh = Math.max(1, Math.round(400 * H / W));
+  const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, gw, gh);
+  const [y0, x0, y1, x1] = b.map((v) => v / 1000), bh = (y1 - y0) * gh, bw = (x1 - x0) * gw;
+  const R = { x0: Math.max(0, Math.floor(x0 * gw - bw * 0.15)), x1: Math.min(gw - 1, Math.ceil(x1 * gw + bw * 0.15)), y0: Math.max(0, Math.floor(y0 * gh - bh * 0.6)), y1: Math.min(gh - 1, Math.ceil(y1 * gh + bh * 0.6)) };
+  const w = R.x1 - R.x0 + 1, h = R.y1 - R.y0 + 1; if (w < 4 || h < 3) return b;
+  const d = g.getImageData(R.x0, R.y0, w, h).data, L = (x, y) => { const i = (y * w + x) * 4; return d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; };
+  // 背景＝外框一圈的中位數亮度
+  const edge = []; for (let x = 0; x < w; x++) edge.push(L(x, 0), L(x, h - 1)); for (let y = 0; y < h; y++) edge.push(L(0, y), L(w - 1, y));
+  edge.sort((a, z) => a - z); const bg = edge[edge.length >> 1];
+  const ink = (x, y) => Math.abs(L(x, y) - bg) > 60;
+  const rows = Array.from({ length: h }, (_, y) => { let n = 0; for (let x = 0; x < w; x++) if (ink(x, y)) n++; return n; });
+  // 從 AI 框的中線往上下找連續有字的列（容許 1 列空隙）
+  const mid = Math.round(((y0 + y1) / 2) * gh) - R.y0; let cy = -1;
+  for (let dd = 0; dd < h; dd++) { if (rows[mid + dd] > 1) { cy = mid + dd; break; } if (rows[mid - dd] > 1) { cy = mid - dd; break; } }
+  if (cy < 0 || Math.abs(cy - mid) > bh * 0.8) return null;   // 附近沒有字：AI 圈錯地方，不圈
+  let ty = cy, by = cy; while (ty > 0 && (rows[ty - 1] > 1 || (ty > 1 && rows[ty - 2] > 1))) ty--; while (by < h - 1 && (rows[by + 1] > 1 || (by < h - 2 && rows[by + 2] > 1))) by++;
+  if (by - ty + 1 > bh * 2.2 || by - ty + 1 < Math.max(3, bh * 0.35)) return b;   // 範圍太大（可能是圖片）或太扁（線條、底線），不調整   // 找到的範圍比 AI 框大太多，可能是圖片，不調整
+  let lx = w, rx = -1; for (let y = ty; y <= by; y++) for (let x = 0; x < w; x++) if (ink(x, y)) { if (x < lx) lx = x; if (x > rx) rx = x; }
+  if (rx < lx) return null;
+  // AI 常只框到半句：沿著這一行往左右延伸，字和字之間的空隙不超過約一個字寬就算同一句
+  const fy0 = R.y0 + ty, fh = by - ty + 1, fd = g.getImageData(0, fy0, gw, fh).data;
+  const col = (x) => { for (let y = 0; y < fh; y++) { const i = (y * gw + x) * 4; if (Math.abs(fd[i] * 0.3 + fd[i + 1] * 0.59 + fd[i + 2] * 0.11 - bg) > 60) return true; } return false; };
+  const gap = Math.max(3, fh * 1.1); let L0 = R.x0 + lx, R0 = R.x0 + rx;
+  for (let x = L0 - 1, miss = 0; x >= 0 && miss <= gap; x--) { if (col(x)) { L0 = x; miss = 0; } else miss++; }
+  for (let x = R0 + 1, miss = 0; x < gw && miss <= gap; x++) { if (col(x)) { R0 = x; miss = 0; } else miss++; }
+  return [fy0 / gh * 1000, L0 / gw * 1000, (fy0 + fh) / gh * 1000, (R0 + 1) / gw * 1000].map((v) => Math.round(v));
+}
 // AI 給的按鈕位置常有偏差：在附近找顏色鮮豔的一塊（按鈕通常是彩色實心），把框對齊到它
 function thSnap(k, tg) {
   const src = th.imgs[k]?.post; if (!src) return tg;
@@ -143,9 +174,22 @@ function thSnap(k, tg) {
   if (!best) return tg;
   const a = best.a; return [a.y0 / gh * 1000, a.x0 / gw * 1000, (a.y1 + 1) / gh * 1000, (a.x1 + 1) / gw * 1000].map((v) => Math.round(v));
 }
+// 重點圈選：p.hl＝[{ box: [ymin, xmin, ymax, xmax] }]（0–1000），畫成紅色橢圓（外圈白邊，任何背景都看得清楚）
+const thEll = (W, H, b) => { const [y0, x0, y1, x1] = b.map((v) => Math.min(1000, Math.max(0, v)) / 1000), w = (x1 - x0) * W, h = (y1 - y0) * H; const p = Math.max(6, W * 0.01); return { cx: (x0 + x1) / 2 * W, cy: (y0 + y1) / 2 * H, rx: w / 2 * Math.SQRT2 + p, ry: h / 2 * Math.SQRT2 + p }; };   // 橢圓要完整包住整個矩形（字的四個角）
+function thCircle(x, W, H, b) {
+  const e = thEll(W, H, b), lw = Math.max(4, W * 0.008);
+  x.save(); x.beginPath(); x.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, Math.PI * 2);
+  x.lineWidth = lw + Math.max(3, W * 0.005); x.strokeStyle = 'rgba(255,255,255,.95)'; x.stroke();
+  x.lineWidth = lw; x.strokeStyle = '#e11d48'; x.stroke(); x.restore();
+  return { x: e.cx - e.rx, y: e.cy - e.ry, w: e.rx * 2, h: e.ry * 2 };
+}
 function thRender(cv, k, p, ui) {
   const src = th.imgs[k].post; cv.width = src.width; cv.height = src.height;
   const x = cv.getContext('2d'); x.drawImage(src, 0, 0);
+  const hh = (p.hl || []).map((c) => thCircle(x, cv.width, cv.height, c.box));
+  if (th.imgs[k]) th.imgs[k].hh = hh;
+  // 編輯畫面：圈選右下角放縮放點
+  if (ui) for (const h of hh) { h.r = 11 * ui; x.save(); x.beginPath(); x.arc(h.x + h.w, h.y + h.h, h.r, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.lineWidth = Math.max(2, h.r * 0.28); x.strokeStyle = '#e11d48'; x.stroke(); x.restore(); }
   for (const o of p.ov) if (o.tg && o.n && o.t.trim()) thArrow(x, cv.width, cv.height, o);
   for (const o of p.ov) if (o.tg && o.n) thTarget(x, cv.width, cv.height, o);
   const hit = []; for (const o of p.ov) if (o.t.trim()) hit.push(thLabel(x, cv.width, cv.height, o)); else hit.push(null);
@@ -174,6 +218,8 @@ function thAvoid(k, p) {
   const mx = document.createElement('canvas').getContext('2d'), placed = [], f = gw / W;
   // 要點的按鈕不能被文字蓋住
   for (const o of p.ov) if (o.tg) { const [y0, x0, y1, x1] = o.tg.map((v) => v / 1000); placed.push({ x: x0 * gw - 2, y: y0 * gh - 2, w: (x1 - x0) * gw + 4, h: (y1 - y0) * gh + 4 }); }
+  // 圈起來的重點也不能被文字蓋住
+  for (const c of p.hl || []) { const e = thEll(gw, gh, c.box); placed.push({ x: e.cx - e.rx - 1, y: e.cy - e.ry - 1, w: e.rx * 2 + 2, h: e.ry * 2 + 2 }); }
   for (const o of p.ov) {
     const r = thRect(mx, W, H, o), m = r.rh * 0.3;   // 外框再留一點邊，避免貼著原本的字
     const rw = (r.rw + m * 2) * f, rh = (r.rh + m * 2) * f, ax = (r.rx - m) * f, ay = (r.ry - m) * f;
@@ -222,14 +268,15 @@ function renderThread() {
 function thPicsHtml(i) {
   if (!thHas(i)) return `<p class="muted">重新整理後原圖已不在這個頁面；要重新加文字或下載，請重新選擇圖片再產生一次。</p>`;
   const pics = thPics(i); let n = 0;
-  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。白點與虛線只在這裡顯示，下載的圖不會有。${thMobile() ? '手機按「下載」會開啟分享選單，點「儲存影像」就直接存進相簿。' : ''}</p><div class="th-pics">${pics.map((p) => {
+  return `<p class="hint">可直接改文字、換顏色；在圖上按住文字可拖曳移動，按住文字右下角的白點拖曳可放大縮小（也可按 A－／A＋）。紅圈是 AI 圈的重點，一樣可以拖曳移動、拉白點縮放，或按「＋圈重點」自己加。白點與虛線只在這裡顯示，下載的圖不會有。${thMobile() ? '手機按「下載」會開啟分享選單，點「儲存影像」就直接存進相簿。' : ''}</p><div class="th-pics">${pics.map((p) => {
     const no = p.use ? ++n : 0;
     return `<div class="th-pic${p.use ? '' : ' off'}">
       <label class="th-use"><input type="checkbox" data-thuse="${p.k}"${p.use ? ' checked' : ''}> ${p.use ? `第 ${no} 張` : '不發這張'}<span class="muted">（圖 ${p.k + 1}）</span></label>
       ${p.reason && !p.use ? `<p class="muted sm">${esc(p.reason)}</p>` : ''}${p.use && p.failed && !p.ov.length ? '<p class="muted sm">這張自動加字失敗，可按「＋加文字」自己加。</p>' : ''}
       <canvas class="th-cv" id="thCv${p.k}" data-k="${p.k}"></canvas>
       <div class="th-ovs">${p.ov.map((o, j) => `<div class="th-ov">${o.n ? `<span class="th-stepn" title="領券步驟">步驟${CIRC[o.n] || o.n}</span>` : ''}<input data-thov="${p.k}:${j}" maxlength="20" value="${esc(o.t)}" aria-label="標註文字"><select data-thc="${p.k}:${j}" aria-label="顏色">${Object.entries(TH_COLORS).map(([c, v]) => `<option value="${c}"${o.c === c ? ' selected' : ''}>${v[2]}</option>`).join('')}</select><button type="button" class="th-sz" data-act="thOvSz" data-k="${p.k}" data-j="${j}" data-d="0.87" aria-label="縮小文字" title="縮小">A－</button><button type="button" class="th-sz" data-act="thOvSz" data-k="${p.k}" data-j="${j}" data-d="1.15" aria-label="放大文字" title="放大">A＋</button><button type="button" data-act="thOvDel" data-k="${p.k}" data-j="${j}" aria-label="刪除這段文字">✕</button></div>`).join('')}</div>
-      <div class="acts"><button type="button" data-act="thOvAdd" data-k="${p.k}">＋加文字</button><button type="button" data-act="thDlOne" data-k="${p.k}">下載這張</button></div>
+      ${(p.hl || []).length ? `<div class="th-ovs">${p.hl.map((c, j) => `<div class="th-ov th-hl"><span class="th-stepn" title="重點圈選">⭕ 圈選 ${j + 1}</span><span class="muted sm">${esc(c.why || '在圖上拖曳移動、拉白點縮放')}</span><button type="button" data-act="thHlDel" data-k="${p.k}" data-j="${j}" aria-label="刪除這個圈選">✕</button></div>`).join('')}</div>` : ''}
+      <div class="acts"><button type="button" data-act="thOvAdd" data-k="${p.k}">＋加文字</button><button type="button" data-act="thHlAdd" data-k="${p.k}">＋圈重點</button><button type="button" data-act="thDlOne" data-k="${p.k}">下載這張</button></div>
     </div>`;
   }).join('')}</div>
   <div class="acts"><button type="button" class="pri" data-act="thDlAll">下載全部要發的圖片（${n} 張）</button></div>`;
@@ -304,13 +351,17 @@ function thPicsFrom(o, n) {
       const box = right ? [cy - 45, tg[3] + 30, cy + 45, Math.min(1000, tg[3] + 380)] : [cy - 45, Math.max(0, tg[1] - 380), cy + 45, tg[1] - 30];
       ov.push({ t: String(v.text).replace(/\s+/g, ' ').trim().slice(0, 12), box, c: 'red', n: Number.isInteger(+v.n) && +v.n > 0 && +v.n < 6 ? +v.n : j + 1, tg });
     });
-    return { k, use: g.use !== false, order: Number.isFinite(num(g.order)) ? num(g.order) : 99 + k, reason: String(g.reason ?? '').trim().slice(0, 120), ov, failed: !!m?.failed };
+    // 重點圈選：最多 2 個，太大（幾乎整張圖）的不要
+    const hl = (Array.isArray(m?.circles) ? m.circles : []).filter((v) => okBox(v?.target)).map((v) => ({ box: v.target.map((z) => Math.round(Math.min(1000, Math.max(0, +z)))), why: String(v?.why ?? '').trim().slice(0, 12) }))
+      .filter((c) => (c.box[2] - c.box[0]) * (c.box[3] - c.box[1]) < 350000).slice(0, 2);
+    return { k, use: g.use !== false, order: Number.isFinite(num(g.order)) ? num(g.order) : 99 + k, reason: String(g.reason ?? '').trim().slice(0, 120), ov, hl, failed: !!m?.failed };
   });
 }
 // 標註位置校正：步驟框對齊按鈕、文字避開原本的字
 function thPrep(pics) {
   pics.forEach((p) => {
     for (const o of p.ov) if (o.tg) { try { const t = thSnap(p.k, o.tg), dy = (t[0] + t[2] - o.tg[0] - o.tg[2]) / 2, dx = (t[1] + t[3] - o.tg[1] - o.tg[3]) / 2; o.tg = t; o.box = o.box.map((v, z) => Math.round(v + (z % 2 ? dx : dy))); } catch { /* 用 AI 給的位置 */ } }
+    if (p.hl) p.hl = p.hl.filter((c) => { try { const t = thSnapText(p.k, c.box); if (!t) return false; c.box = t; } catch { /* 用 AI 給的位置 */ } return true; });
     try { thAvoid(p.k, p); } catch { /* 找不到更好位置就用 AI 給的 */ }
   });
 }
@@ -410,6 +461,8 @@ Object.assign(ACT, {
   thCopyUrl(b) { const i = thItem(); if (i) copy(i.aff, b); },
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
   thOvSz(b) { const { k, o } = thP(`${b.dataset.k}:${b.dataset.j}`); if (!o) return; o.s = Math.round(Math.min(4, Math.max(0.3, (+o.s || 1) * +b.dataset.d)) * 100) / 100; save.i(); thDraw(k); },
+  thHlAdd(b) { const p = thItem()?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; (p.hl ||= []).push({ box: [440, 300, 560, 700], why: '' }); save.i(); thRedrawOut(); },
+  thHlDel(b) { const p = thItem()?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p?.hl) return; p.hl.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
   thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
   // 電腦：在點擊當下同步產生並下載（非同步才下載會被 Chrome 當成自動下載而擋掉）；全部要發的圖片打包成一個 ZIP
   thDlOne(b) {
@@ -452,20 +505,28 @@ const thHitAt = (k, q) => {
   const hit = th.imgs[k]?.hit || [];
   for (let j = hit.length - 1; j >= 0; j--) { const h = hit[j]; if (h && Math.hypot(q.x - (h.x + h.w), q.y - (h.y + h.h)) <= h.r * 1.8) return { j, mode: 'size', h }; }
   for (let j = hit.length - 1; j >= 0; j--) { const h = hit[j]; if (h && q.x >= h.x && q.x <= h.x + h.w && q.y >= h.y && q.y <= h.y + h.h) return { j, mode: 'move', h }; }
+  const hh = th.imgs[k]?.hh || [];
+  for (let j = hh.length - 1; j >= 0; j--) { const h = hh[j]; if (h.r && Math.hypot(q.x - (h.x + h.w), q.y - (h.y + h.h)) <= h.r * 1.8) return { j, mode: 'hsize', h, hl: true }; }
+  // 圈選：點在橢圓的線附近或內部都算
+  for (let j = hh.length - 1; j >= 0; j--) { const h = hh[j], ex = (q.x - (h.x + h.w / 2)) / (h.w / 2 + 12), ey = (q.y - (h.y + h.h / 2)) / (h.h / 2 + 12); if (ex * ex + ey * ey <= 1) return { j, mode: 'move', h, hl: true }; }
   return null;
 };
 document.addEventListener('pointerdown', (e) => {
   const cv = e.target.closest?.('.th-cv'); if (!cv) return;
   const k = +cv.dataset.k, q = thPt(cv, e), f = thHitAt(k, q); if (!f) return;
-  const o = thItem()?.thread?.pics?.find((z) => z.k === k)?.ov[f.j]; if (!o) return;
+  const pic = thItem()?.thread?.pics?.find((z) => z.k === k), o = f.hl ? pic?.hl?.[f.j] : pic?.ov[f.j]; if (!o) return;
   const c = { x: f.h.x + f.h.w / 2, y: f.h.y + f.h.h / 2 };
   th.drag = { cv, k, o, mode: f.mode, sx: q.x, sy: q.y, box: o.box.slice(), c, d0: Math.max(8, Math.hypot(q.x - c.x, q.y - c.y)), s0: +o.s || 1 };
   cv.setPointerCapture(e.pointerId); e.preventDefault();
 });
 document.addEventListener('pointermove', (e) => {
   const d = th.drag;
-  if (!d) { const cv = e.target.closest?.('.th-cv'); if (cv) { const f = thHitAt(+cv.dataset.k, thPt(cv, e)); cv.style.cursor = !f ? 'default' : f.mode === 'size' ? 'nwse-resize' : 'move'; } return; }
+  if (!d) { const cv = e.target.closest?.('.th-cv'); if (cv) { const f = thHitAt(+cv.dataset.k, thPt(cv, e)); cv.style.cursor = !f ? 'default' : f.mode === 'size' || f.mode === 'hsize' ? 'nwse-resize' : 'move'; } return; }
   const q = thPt(d.cv, e), cl = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  if (d.mode === 'hsize') {   // 圈選縮放：中心不動，依拖曳距離改變大小
+    const r = Math.hypot(q.x - d.c.x, q.y - d.c.y) / d.d0, cy = (d.box[0] + d.box[2]) / 2, cx = (d.box[1] + d.box[3]) / 2, hy = Math.max(10, (d.box[2] - d.box[0]) / 2 * r), hx = Math.max(15, (d.box[3] - d.box[1]) / 2 * r);
+    d.o.box = [cl(cy - hy, 0, 1000), cl(cx - hx, 0, 1000), cl(cy + hy, 0, 1000), cl(cx + hx, 0, 1000)].map((v) => Math.round(v)); thDraw(d.k); return;
+  }
   if (d.mode === 'size') { d.o.s = Math.round(cl(d.s0 * Math.hypot(q.x - d.c.x, q.y - d.c.y) / d.d0, 0.3, 4) * 100) / 100; thDraw(d.k); return; }
   const dx = cl((q.x - d.sx) / d.cv.width * 1000, -d.box[1], 1000 - d.box[3]), dy = cl((q.y - d.sy) / d.cv.height * 1000, -d.box[0], 1000 - d.box[2]);
   d.o.box = [d.box[0] + dy, d.box[1] + dx, d.box[2] + dy, d.box[3] + dx].map((v) => Math.round(v)); thDraw(d.k);
