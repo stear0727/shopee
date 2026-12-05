@@ -196,18 +196,19 @@ function cpRepHtml(r) {
 // 活動成效：報表裡有訂單的活動＋推廣過但這段期間沒訂單的活動（顯示 0）
 function cpEvRepHtml(r, view, kv) {
   const promo = store.get('cpPromoEv', {}), seen = new Set((r.evs || []).map((e) => String(e.id)));
-  const evs = [...(r.evs || []).map((e) => ({ ...promo[e.id], ...e, name: promo[e.id]?.name || `活動 ${e.id}` })),
-    ...Object.values(promo).filter((e) => !seen.has(String(e.id))).sort((x, y) => String(y.at).localeCompare(String(x.at))).map((e) => ({ ...e, orders: 0, qty: 0, gmv: 0, comm: 0, none: true }))];
+  const live = (id) => (cp.res.events?.list || []).find((x) => String(x.id) === String(id));
+  const evs = [...(r.evs || []).map((e) => ({ ...live(e.id), ...promo[e.id], ...e, name: promo[e.id]?.name || live(e.id)?.name || `活動 ${e.id}`, none: !e.orders && !e.clicks })),
+    ...Object.values(promo).filter((e) => !seen.has(String(e.id))).sort((x, y) => String(y.at).localeCompare(String(x.at))).map((e) => ({ ...e, clicks: 0, orders: 0, qty: 0, gmv: 0, comm: 0, none: true }))];
   const head = '<h2>活動成效</h2>';
   if (!evs.length) return head + '<p class="empty">還沒有推廣過的酷澎活動（在「酷澎活動」頁按「複製活動連結」或「做串文」後，活動會列在這裡）。</p>';
-  const note = '<p class="hint">活動的訂單與佣金是依活動連結裡的追蹤參數統計，只算這次更新後產生的活動連結；之前複製的舊活動連結沒有追蹤參數，算不到。酷澎報表沒有每個連結的點擊數。</p>';
+  const note = '<p class="hint">活動的點擊、訂單與佣金依酷澎報表記錄的活動頁與活動連結的追蹤參數統計。</p>';
   if (view === 'card') return head + `<div class="cards">${evs.map((e) => `<div class="pc cp-sc${e.none ? ' cp-none' : ''}">
     ${e.banner ? `<img class="cp-ban" src="${esc(e.banner)}" alt="" loading="lazy">` : ''}
     <div class="cp-sc-top"><div class="cp-sc-t"><h3>${esc(e.name)}</h3>${e.start || e.end ? `<span class="muted sm">${esc(e.start || '')}～${esc(e.end || '')}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(e.comm, 1)}</b></span></div>
-    ${e.none ? '<p class="muted sm cp-sc-no">這段期間沒有訂單</p>' : kv([['訂單', fmt(e.orders)], ['件數', fmt(e.qty)], ['業績', `$${fmt(e.gmv)}`]])}
+    ${e.none ? '<p class="muted sm cp-sc-no">這段期間沒有點擊與訂單</p>' : kv([['點擊', fmt(e.clicks || 0)], ['訂單', fmt(e.orders)], ['件數', fmt(e.qty)], ['業績', `${fmt(e.gmv)}`]])}
     <div class="acts"><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><a class="btn-link" href="https://pages.tw.coupang.com/f/${encodeURIComponent(e.id)}" target="_blank" rel="noopener noreferrer">活動頁</a></div></div>`).join('')}</div>` + note;
-  return head + `<div class="tw"><table><thead><tr><th>活動</th><th>訂單</th><th>件數</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
-    ${evs.map((e) => `<tr${e.none ? ' class="cp-none"' : ''}><td>${esc(e.name)}</td><td>${fmt(e.orders)}</td><td>${fmt(e.qty)}</td><td>$${fmt(e.gmv)}</td><td><b>$${fmt(e.comm, 1)}</b></td></tr>`).join('')}
+  return head + `<div class="tw"><table><thead><tr><th>活動</th><th>點擊</th><th>訂單</th><th>件數</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
+    ${evs.map((e) => `<tr${e.none ? ' class="cp-none"' : ''}><td>${esc(e.name)}</td><td>${fmt(e.clicks || 0)}</td><td>${fmt(e.orders)}</td><td>${fmt(e.qty)}</td><td>$${fmt(e.gmv)}</td><td><b>$${fmt(e.comm, 1)}</b></td></tr>`).join('')}
   </tbody></table></div>` + note;
 }
 // 把報表裡各商品的實際成效寫回商品分析的酷澎商品
@@ -290,12 +291,17 @@ Object.assign(ACT, {
     if (!a || !z || a > z) { toast('請選擇正確的日期區間'); return; }
     if ((new Date(cpDash(z)) - new Date(cpDash(a))) / 864e5 > 30) { toast('一次最多查 31 天'); return; }
     try {
-      const c = await cpApi('commission', { startDate: a, endDate: z }, b);
-      const orders = [];
+      // 每次查詢都直接跟酷澎拿最新資料（不用伺服器的快取），統計才會和酷澎後台一致
+      const fresh = true;
+      const c = await cpApi('commission', { startDate: a, endDate: z, fresh }, b);
+      const orders = [], clicks = [];
       for (let pg = 0; pg < 5; pg++) {
-        const o = await cpApi('orders', { startDate: a, endDate: z, page: pg }, b);
+        const o = await cpApi('orders', { startDate: a, endDate: z, page: pg, fresh }, b);
         orders.push(...(o.data || [])); if ((o.data || []).length < 1000) break;
       }
+      // 酷澎的總表（commission）點擊數常是 0，實際點擊要看點擊報表（clicks）；失敗就沿用總表
+      let clickOk = true;
+      try { for (let pg = 0; pg < 5; pg++) { const o = await cpApi('clicks', { startDate: a, endDate: z, page: pg, fresh }, b); clicks.push(...(o.data || [])); if ((o.data || []).length < 1000) break; } } catch { clickOk = false; }
       const m = new Map();
       for (const o of orders) {
         const id = String(o.productId || ''); if (!id) continue;
@@ -305,15 +311,24 @@ Object.assign(ACT, {
         m.set(id, x);
       }
       const prods = [...m.values()].sort((p, q) => q.comm - p.comm);
-      // 活動連結帶的追蹤參數 ev_活動ID → 每個活動的訂單與佣金
-      const em = new Map();
+      // 活動：連結帶的追蹤參數 ev_活動ID，或酷澎記錄的頁面類型 600（活動頁）＋活動 ID → 每個活動的點擊、訂單與佣金
+      const evOf = (o) => (String(o.subParam || '').match(/^ev_(\d+)$/) || [])[1] || (String(o.addtag) === '600' && /^\d+$/.test(String(o.ctag || '')) ? String(o.ctag) : '');
+      const em = new Map(), evRow = (eid) => em.get(eid) || { id: eid, clicks: 0, orders: 0, qty: 0, gmv: 0, comm: 0 };
+      for (const k of clicks) { const eid = evOf(k); if (!eid) continue; const x = evRow(eid); x.clicks += num(k.click); em.set(eid, x); }
       for (const o of orders) {
-        const eid = (String(o.subParam || '').match(/^ev_(\d+)$/) || [])[1]; if (!eid) continue;
-        const x = em.get(eid) || { id: eid, orders: 0, qty: 0, gmv: 0, comm: 0 };
+        const eid = evOf(o); if (!eid) continue;
+        const x = evRow(eid);
         x.orders++; x.qty += num(o.quantity); x.gmv += num(o.gmv); x.comm += num(o.commission); em.set(eid, x);
       }
-      const evs = [...em.values()].sort((p, q) => q.comm - p.comm);
-      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: (c.data || []).sort((p, q) => String(p.date).localeCompare(String(q.date))), prods, evs };
+      // 每日點擊改用點擊報表的加總
+      const days = (c.data || []).map((d) => ({ ...d }));
+      if (clickOk) {
+        const cm = new Map(); for (const k of clicks) cm.set(String(k.date), (cm.get(String(k.date)) || 0) + num(k.click));
+        for (const d of days) d.click = cm.get(String(d.date)) || 0;
+        for (const [dt, n] of cm) if (!days.some((d) => String(d.date) === dt)) days.push({ date: dt, click: n, impression: 0, order: 0, cancel: 0, gmv: 0, commission: 0 });
+      }
+      const evs = [...em.values()].sort((p, q) => q.comm - p.comm || q.clicks - p.clicks);
+      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: days.sort((p, q) => String(p.date).localeCompare(String(q.date))), prods, evs };
       cpSave();
       cpApplyRep(prods);   // 之前加入清單的酷澎商品仍會更新實際成效
       cpRenderSafe('cprep', b?.quiet);

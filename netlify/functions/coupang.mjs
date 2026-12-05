@@ -35,7 +35,7 @@ function plan(op, p) {
     case 'commission': case 'orders': case 'clicks': case 'cancels': {
       const a = ymd(p.startDate), b = ymd(p.endDate);
       if (!a || !b || a < '20181101' || dayDiff(a, b) < 0 || dayDiff(a, b) > 30) return null;
-      return ['GET', `/reports/${op}`, qs({ startDate: a, endDate: b, page: int(p.page, 0, 100, 0) }), null, 1800];
+      return ['GET', `/reports/${op}`, qs({ startDate: a, endDate: b, page: int(p.page, 0, 100, 0) }), null, 600];   // 報表快取 10 分鐘
     }
     case 'link': {
       // 商品 ID 或活動 ID → 夥伴短網址（coupa.ng）
