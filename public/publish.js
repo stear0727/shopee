@@ -245,7 +245,8 @@ ${p2}`, bad = [];
   // 有附圖時數字以圖片為準（AI 從圖片讀的），沒辦法用補充說明比對，就不檢查
   if (odd.length && !r.imgs?.length) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
   const promo = both.match(/活動期間|限時|倒數|折價券|優惠券|折扣碼|滿額|買一送一|下殺|\d+\s*折/);
-  if (promo && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
+  // 有附圖時以圖片為主：活動、優惠、限時折扣照圖片寫，不用補充說明比對
+  if (promo && !r.imgs?.length && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
 
   // ② 格式是否正確
   if (p1.split('\n').filter((x) => x.trim()).length < 3) bad.push('第一則少於 3 行，格式不對');
@@ -344,8 +345,20 @@ function pubCards(L) {
     ${r.err && r.status !== 'posted' ? `<p class="err sm">${esc(r.err)}</p>` : ''}
     <div class="acts">${pubActs(r)}</div></div>`).join('')}</div>`;
 }
+let pubDrawLater = false;
+// 離開欄位後補畫；如果是直接去按清單裡的按鈕（例如選完時間馬上按「排入排程」），等放開手指、按鈕動作做完再畫，避免按鈕被換掉按不到
+let pubPress = false;
+// 保險：等待重畫時每秒看一次是不是已經離開欄位（有些瀏覽器離開時不會觸發 focusout）
+setInterval(() => { if (!pubDrawLater || pubPress) return; const ae = document.activeElement, el = $('#pubBody'); if (!(ae && el?.contains(ae) && ae.matches('input,select,textarea'))) pubDraw(); }, 1000);
+document.addEventListener('pointerdown', (e) => { if ($('#pubBody')?.contains(e.target)) pubPress = true; }, true);
+const pubRelease = () => { if (!pubPress) return; pubPress = false; if (pubDrawLater) setTimeout(() => { if (pubDrawLater) pubDraw(); }, 120); };
+document.addEventListener('pointerup', pubRelease, true); document.addEventListener('pointercancel', pubRelease, true);
+document.addEventListener('focusout', (e) => { if (pubDrawLater && $('#pubBody')?.contains(e.target)) setTimeout(() => { if (pubDrawLater && !pubPress) pubDraw(); }, 150); });
 function pubDraw() {
   const el = $('#pubBody'); if (!el || $('#v-publist')?.hidden) return;
+  // 正在操作清單裡的欄位（手機選日期時會先觸發 change）：先不重畫，免得選單被關掉；離開欄位後再畫
+  const ae = document.activeElement; if (ae && el.contains(ae) && ae.matches('input,select,textarea')) { pubDrawLater = true; return; }
+  pubDrawLater = false;
   const all = pubList(), keep = { from: $('#pubFrom')?.value, gap: $('#pubGap')?.value }, view = store.get('pubView', 'table');
   const now = new Date(Date.now() + 10 * 60e3); now.setMinutes(Math.ceil(now.getMinutes() / 10) * 10, 0, 0);
   // 未發布的照時間排前面（沒設時間的最後），已發布的放最下面
