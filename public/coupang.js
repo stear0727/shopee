@@ -177,15 +177,15 @@ function cpRepHtml(r) {
   const prodCards = () => `<div class="cards">${prods.map((p) => `<div class="pc cp-sc${p.none ? ' cp-none' : ''}">
     <div class="cp-sc-top">${p.img ? `<img class="cp-sc-img" src="${esc(p.img)}" alt="" loading="lazy">` : ''}<div class="cp-sc-t"><h3>${esc(p.name || `商品 ${p.id}`)}</h3>${p.price ? `<span class="muted sm">售價 $${fmt(p.price)}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(p.comm, 1)}</b></span></div>
     ${p.none ? '<p class="muted sm cp-sc-no">這段期間沒有訂單</p>' : kv([['訂單', fmt(p.orders)], ['件數', fmt(p.qty)], ['業績', `$${fmt(p.gmv)}`], ['分潤率', rateTxt(p)]])}
-    <div class="acts"><button type="button" data-act="cpCopy" data-p="promo" data-id="${esc(p.id)}">複製推廣連結</button><a class="btn-link" href="https://www.tw.coupang.com/products/${esc(p.id)}" target="_blank" rel="noopener noreferrer">商品頁</a></div></div>`).join('')}</div>`;
+    <div class="acts"><button type="button" data-act="cpThread" data-p="promo" data-id="${esc(p.id)}">做串文</button><button type="button" data-act="cpReply" data-k="p" data-id="${esc(p.id)}">寫貼文＋回覆</button><button type="button" data-act="cpCopy" data-p="promo" data-id="${esc(p.id)}">複製推廣連結</button><a class="btn-link" href="https://www.tw.coupang.com/products/${esc(p.id)}" target="_blank" rel="noopener noreferrer">商品頁</a></div></div>`).join('')}</div>`;
   const dayCards = () => `<div class="cards">${days.slice().reverse().map((d) => `<div class="pc cp-sc"><div class="pc-row"><h3>${esc(cpDash(String(d.date)))}</h3><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(num(d.commission), 1)}</b></span></div>${kv([['曝光', fmt(num(d.impression))], ['點擊', fmt(num(d.click))], ['訂單', fmt(num(d.order))], ['取消', fmt(num(d.cancel))], ['業績', `$${fmt(num(d.gmv))}`]])}</div>`).join('')}</div>`;
   const viewTabs = `<div class="tabs cp-view" role="tablist" aria-label="顯示方式">${[['table', '表格'], ['card', '卡片']].map(([k, l]) => `<button type="button" role="tab" data-act="cpRepView" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>`;
   return `<p class="hint">${esc(cpDash(r.a))}～${esc(cpDash(r.b))}｜更新於 ${esc(fmtDT(r.at))}</p>
     <div class="cp-tiles">${tiles.map(([k, v]) => `<div class="card cp-tile"><span class="muted sm">${k}</span><b>${v}</b></div>`).join('')}</div>
     ${cpChart(r)}
     <div class="cp-h2"><h2>各商品成效</h2>${viewTabs}</div>
-    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th></tr></thead><tbody>
-      ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>$${fmt(p.comm, 1)}</b></td></tr>`).join('')}
+    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th><th>貼文</th></tr></thead><tbody>
+      ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>${fmt(p.comm, 1)}</b></td><td class="cp-tacts"><button type="button" data-act="cpThread" data-p="promo" data-id="${esc(p.id)}">做串文</button><button type="button" data-act="cpReply" data-k="p" data-id="${esc(p.id)}">寫貼文＋回覆</button></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">這段期間沒有訂單，也還沒有推廣過的酷澎商品（在酷澎各頁按「複製推廣連結」或「做串文」後，商品會列在這裡）。</p>'}
     ${cpEvRepHtml(r, view, kv)}
     <h2>每日明細</h2>
@@ -206,9 +206,9 @@ function cpEvRepHtml(r, view, kv) {
     ${e.banner ? `<img class="cp-ban" src="${esc(e.banner)}" alt="" loading="lazy">` : ''}
     <div class="cp-sc-top"><div class="cp-sc-t"><h3>${esc(e.name)}</h3>${e.start || e.end ? `<span class="muted sm">${esc(e.start || '')}～${esc(e.end || '')}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(e.comm, 1)}</b></span></div>
     ${e.none ? '<p class="muted sm cp-sc-no">這段期間沒有點擊與訂單</p>' : kv([['點擊', fmt(e.clicks || 0)], ['訂單', fmt(e.orders)], ['件數', fmt(e.qty)], ['業績', `${fmt(e.gmv)}`]])}
-    <div class="acts"><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><a class="btn-link" href="https://pages.tw.coupang.com/f/${encodeURIComponent(e.id)}" target="_blank" rel="noopener noreferrer">活動頁</a></div></div>`).join('')}</div>` + note;
-  return head + `<div class="tw"><table><thead><tr><th>活動</th><th>點擊</th><th>訂單</th><th>件數</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
-    ${evs.map((e) => `<tr${e.none ? ' class="cp-none"' : ''}><td>${esc(e.name)}</td><td>${fmt(e.clicks || 0)}</td><td>${fmt(e.orders)}</td><td>${fmt(e.qty)}</td><td>$${fmt(e.gmv)}</td><td><b>$${fmt(e.comm, 1)}</b></td></tr>`).join('')}
+    <div class="acts"><button type="button" data-act="cpEvThread" data-id="${esc(e.id)}">做串文</button><button type="button" data-act="cpReply" data-k="e" data-id="${esc(e.id)}">寫貼文＋回覆</button><button type="button" data-act="cpEvCopy" data-id="${esc(e.id)}">複製活動連結</button><a class="btn-link" href="https://pages.tw.coupang.com/f/${encodeURIComponent(e.id)}" target="_blank" rel="noopener noreferrer">活動頁</a></div></div>`).join('')}</div>` + note;
+  return head + `<div class="tw"><table><thead><tr><th>活動</th><th>點擊</th><th>訂單</th><th>件數</th><th>業績</th><th>實際佣金</th><th>貼文</th></tr></thead><tbody>
+    ${evs.map((e) => `<tr${e.none ? ' class="cp-none"' : ''}><td>${esc(e.name)}</td><td>${fmt(e.clicks || 0)}</td><td>${fmt(e.orders)}</td><td>${fmt(e.qty)}</td><td>$${fmt(e.gmv)}</td><td><b>${fmt(e.comm, 1)}</b></td><td class="cp-tacts"><button type="button" data-act="cpEvThread" data-id="${esc(e.id)}">做串文</button><button type="button" data-act="cpReply" data-k="e" data-id="${esc(e.id)}">寫貼文＋回覆</button></td></tr>`).join('')}
   </tbody></table></div>` + note;
 }
 // 把報表裡各商品的實際成效寫回商品分析的酷澎商品
@@ -276,6 +276,40 @@ Object.assign(ACT, {
   async cpEvThread(b) { const ev = cpEvFind(b.dataset.id); try { const u = await cpLink('e', b.dataset.id, b); cpPromoEv(ev); toThread(u, ev ? `酷澎活動：${ev.name}` : ''); } catch (e) { toast(e.message); } },
   async cpCopy(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { copy(await cpLink('p', b.dataset.id, b), b); cpPromo(p); } catch (e) { toast(e.message); } },
   async cpThread(b) { const p = cpFind(b.dataset.p, b.dataset.id); try { const u = await cpLink('p', b.dataset.id, b); cpPromo(p); toThread(u, p ? `商品：${p.name}` : ''); } catch (e) { toast(e.message); } },
+  cpReply(b) {
+    const k = b.dataset.k === 'e' ? 'e' : 'p', id = b.dataset.id;
+    const x = k === 'e' ? (cpEvFind(id) || { id, name: (cp.res.rep?.evs || []).find((e) => String(e.id) === String(id))?.name }) : (store.get('cpPromo', {})[id] || (cp.res.rep?.prods || []).find((q) => String(q.id) === String(id)) || { id });
+    const name = x?.name || (k === 'e' ? `活動 ${id}` : `商品 ${id}`), period = k === 'e' && (x?.start || x?.end) ? `${x.start || ''}～${x.end || ''}` : '';
+    // 找網站產生過的原貼文（串文發布／趨勢貼文用同一個推廣連結）
+    const L = store.get('cpLinks', {}), links = [L[k === 'e' ? `e${id}_t` : `p${id}`], L[`${k}${id}`]].filter(Boolean);
+    const it = items.filter((i) => i.thread?.post1 && links.includes(i.aff)).sort((a, c) => String(c.thread.at || c.createdAt).localeCompare(String(a.thread.at || a.createdAt)))[0];
+    const d = $('#dlg'); d._reply = { k, id, name, period };
+    d.innerHTML = `<div class="dlg-head"><h2>寫貼文＋回覆</h2><button type="button" data-act="closeDlg" aria-label="關閉">✕</button></div>
+      <p class="hint">${esc(name)}｜產生一則新貼文，和這則貼文的回覆；回覆裡請自己引用 Threads 上之前發過的貼文（之前那篇有連結），兩則都不放分潤連結。</p>
+      <label>之前發過的貼文（${it ? '網站產生過的，可修改' : '找不到網站產生過的貼文，可貼上 Threads 上的原文，讓新貼文換個角度'}）<textarea id="cpRpPost" rows="5" maxlength="1500"></textarea></label>
+      <label>想寫的方向（選填）<input id="cpRpDir" maxlength="300" placeholder="例：活動剩最後兩天、適合小套房、回答大家常問的問題"></label>
+      <div class="tabs cat-tabs">${['再提醒一次', '活動快結束了', '適合誰', '常見問題'].map((t) => `<button type="button" data-act="cpRpDir" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <div class="btns"><button type="button" class="pri" data-act="cpRpGo">產生貼文＋回覆</button><button type="button" class="ghost" data-act="closeDlg">關閉</button></div>
+      <div id="cpRpOut"></div>`;
+    $('#cpRpPost').value = it?.thread?.post1 || '';
+    if (!d.open) d.showModal();
+  },
+  cpRpDir(b) { const i = $('#cpRpDir'); if (!i) return; i.value = b.dataset.t; i.focus(); i.setSelectionRange(i.value.length, i.value.length); },
+  async cpRpGo(b) {
+    const d = $('#dlg'), r = d._reply, out = $('#cpRpOut'); if (!r || !out) return;
+    out.innerHTML = '<p class="loading">AI 產生中…</p>';
+    try {
+      const j = await ai('thread_reply', { kind: r.k, name: r.name, period: r.period, post: $('#cpRpPost').value.trim(), dir: $('#cpRpDir').value.trim(), mall: 'coupang' }, b);
+      const v = j.json || looseJSON(j.text), clean = (x) => thNoAff(thClean(String(x ?? ''))).replace(/https?:\/\/\S+/g, '').trim();
+      const post = clean(v?.post), reply = clean(v?.reply);
+      if (!post || !reply) throw new Error('AI 回傳的格式不完整，請再按一次「產生貼文＋回覆」');
+      out.innerHTML = `<div class="cp-rp"><h3>① 新貼文</h3><textarea id="cpRp0" rows="7"></textarea><div class="acts"><button type="button" data-act="cpRpCopy" data-n="0">複製貼文</button></div></div>
+        <div class="cp-rp"><h3>② 貼文的回覆（引用之前的貼文）</h3><textarea id="cpRp1" rows="3"></textarea><div class="acts"><button type="button" data-act="cpRpCopy" data-n="1">複製回覆</button></div>
+        <p class="hint">發完新貼文後，在底下回覆：貼上這段文字，再用 Threads 的「引用」附上你之前發過的那篇。不滿意可以再按一次「產生貼文＋回覆」。</p></div>`;
+      $('#cpRp0').value = post; $('#cpRp1').value = reply;
+    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  },
+  cpRpCopy(b) { copy($(`#cpRp${b.dataset.n}`)?.value.trim(), b); },
   cpRepView(b) {
     store.set('cpRepView', b.dataset.v);
     const o = $('#cprepOut'); if (!o || !cp.res.rep) return;

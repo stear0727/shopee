@@ -597,3 +597,10 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
   .cat-tabs .n{font-size:.75rem}
   .grade-tabs .grade{font-size:.8125rem;min-width:1.6em;padding:0 4px;border-width:1.5px}
 }
+
+/* 點擊統計表格的貼文按鈕、寫回覆視窗 */
+.cp-tacts{white-space:nowrap}
+.cp-tacts button{min-height:34px;padding:0 10px;font-size:.8125rem;margin:2px}
+.cp-rp{margin-top:12px}
+.cp-rp h3{margin:0 0 6px;font-size:.9375rem}
+#dlg .cat-tabs{margin:8px 0}

@@ -1,7 +1,7 @@
 'use strict';
 /* ========== 串文發布：分潤連結＋圖片 → 第一則貼文、要發的圖片（可多張、加重點文字）、橋接頁連結、第二則串文 ==========
  * 串文模板：A 活動／優惠券預告、C 收藏清單（AI 自動挑或手動指定），D 結帳頁省錢、E 評價整理、F 踩雷提醒（手動指定），由 /api/ai 的 thread_post 產生；
- * AI 在第二則留 {{BRIDGE_URL}}，這裡換成橋接網址，最後一行固定為「本篇含蝦皮／酷澎分潤連結」。
+ * AI 在第二則留 {{BRIDGE_URL}}，這裡換成連結；貼文與回覆都不放「分潤連結」之類的揭露文字（使用者要求）。
  * 每張要發的圖片由 AI 給重點標註文字與位置，這裡畫上去；文字可改、可拖曳移動、可新增刪除。
  * 第二則直接放分潤連結（不再建立橋接頁）。用到 app.js 的共用函式（$、esc、ai、items、save 等）。
  * 產生後會建立（或沿用同一個分潤連結的）商品紀錄，橋接頁存在該商品上。
@@ -23,8 +23,10 @@ function thCanvas(im, max) {
 }
 const thItem = () => items.find((x) => x.id === store.get(thCtx() === 'trend' ? 'trLast' : 'thLast', ''));
 const thMall = (i) => (mallOf(i?.aff) === 'coupang' ? '酷澎' : '蝦皮');
-const thDisc = (i) => `本篇含${thMall(i)}分潤連結`;
-// 串文模板：A／C 第二則最後固定加揭露句；D／E／F 依使用者提供的範例，第一則留言裡已寫「（分潤連結）」，不另外加
+// 使用者要求：所有貼文、回覆都不出現「分潤連結」等文字（AI 偶爾還是會寫，這裡統一去掉）
+const thNoAff = (t) => String(t ?? '').split('\n').filter((x) => !/^\s*(本篇|本文|此篇)?含.{0,8}分潤連結\s*$/.test(x))
+  .map((x) => x.replace(/[（(]\s*(含)?分潤(連結)?\s*[)）]/g, '').replace(/#?(含)?分潤連結/g, '').replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+// 串文模板：A／C 由 AI 挑或手動指定；D／E／F 依使用者提供的範例（第一則留言由系統固定產生）
 const TH_TPL = { '': ['自動', 'AI 依圖片在 A、C 之間挑'], A: ['A 活動／優惠券預告', '活動頁、優惠券截圖'], C: ['C 收藏清單', '含多間店或多個商品的截圖'],
   D: ['D 結帳頁省錢', '圖1 結帳頁截圖（紅框圈實付金額，個資先遮）・圖2 商品頁評分與評價數・圖3 買家評價 2 則（遮名字）'],
   E: ['E 評價整理', '圖1 商品頁評分與評價數・圖2 好評 2 則截圖・圖3 負評 1 則截圖'],
@@ -34,20 +36,19 @@ const thInline = (t) => t === 'D' || t === 'E' || t === 'F';
 // 每行去掉頭尾空白，連續空行縮成一行
 const thClean = (t) => t.split(/\r?\n/).map((x) => x.trim()).join('\n').replace(/\n{3,}/g, '\n\n');
 // D／E／F 的第一則留言照使用者的範例固定產生（不交給 AI，格式才不會跑掉）
-const thReplyFor = (t, kw) => t === 'D' ? `連結在這（分潤連結${kw ? `，不想用的直接搜「${kw}」也一樣` : ''}）
+const thReplyFor = (t, kw) => t === 'D' ? `連結在這${kw ? `（也可以直接搜「${kw}」）` : ''}
 👉 ${TOKEN}`
-  : t === 'E' ? `商品連結（分潤）→ ${TOKEN}
+  : t === 'E' ? `商品連結 → ${TOKEN}
 我自己沒用過這款，是整理評價的結果，有用過的歡迎補充`
-  : `我評價翻下來較穩的是這款（分潤連結）→ ${TOKEN}`;
+  : `我評價翻下來較穩的是這款 → ${TOKEN}`;
 const thHas = (i) => th.for === i?.id && th.imgs.length > 0;   // 這次開啟頁面時選的圖片還在記憶體裡
 // 第二則：把 {{BRIDGE_URL}} 換成橋接網址（AI 漏掉就放在揭露句前），最後一行固定為揭露句
 function thPost2(i) {
-  const url = i.aff || '（沒有分潤連結）', disc = thDisc(i);
-  const lines = String(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
+  const url = i.aff || '（沒有連結）';
+  const lines = thNoAff(i.thread?.post2 || '').split('\n').map((x) => x.trimEnd());
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.some((x) => x.includes(TOKEN))) lines.push(TOKEN);
-  const out = lines.map((x) => x.split(TOKEN).join(url));
-  return (thInline(i.thread?.template) ? out : [...out, disc]).join('\n');
+  return lines.map((x) => x.split(TOKEN).join(url)).join('\n');
 }
 // 要發的圖片（依順序）；不用的放最後
 const thPics = (i) => (i.thread?.pics || []).slice().sort((a, b) => (b.use - a.use) || (a.order - b.order));
@@ -295,7 +296,7 @@ function thOutHtml() {
     <h3>③ 分潤連結</h3>
     <p class="th-url">${esc(String(i.aff || '').replace(/^https?:\/\//, ''))}</p>
     <div class="acts"><button type="button" data-act="thCopyUrl">複製分潤連結</button></div>
-    <h3>④ ${thInline(t.template) ? '第一則留言（自己回覆在主文底下，放分潤連結）' : '第二則串文（說明＋分潤連結＋揭露句）'}</h3>
+    <h3>④ ${thInline(t.template) ? '第一則留言（自己回覆在主文底下，放連結）' : '第二則串文（說明＋連結）'}</h3>
     <textarea id="thReply" rows="7"></textarea>
     <div class="acts"><button type="button" data-act="thCopy" data-t="thReply">複製第二則</button></div>
     ${t.topic ? `<h3>主題標籤</h3><p class="th-tags"><span>${esc(t.topic)}</span></p><div class="acts"><button type="button" data-act="thCopyTopic">複製主題標籤</button></div><p class="hint">Threads 發文時在「新增主題」選這個主題（一則只能選 1 個）。</p>` : ''}
@@ -312,7 +313,7 @@ function thOutHtml() {
 // 文字與圖片用 JS 填入（避免把長文字塞進 HTML 屬性；CSP 也不允許行內樣式）
 function thFill() {
   const i = thItem(); if (!i?.thread?.post1) return;
-  const p = $('#thPost'); if (p) p.value = i.thread.post1;
+  const p = $('#thPost'); if (p) p.value = thNoAff(i.thread.post1);
   const r = $('#thReply'); if (r) r.value = thPost2(i);
   if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
 }

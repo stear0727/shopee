@@ -17,7 +17,7 @@ const trSel = () => tr.sug?.picks?.find((p) => p.id === tr.sug.sel) || null;
 // 第二則：把 {{LINK_n}} 換成推廣連結；AI 漏掉就補在最後（不加「本篇含分潤連結」）
 function trPost2(i) {
   const picks = i.trend?.picks || [], used = new Set();
-  let lines = String(i.thread?.post2 || '').replace(/\r/g, '').split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
+  let lines = thNoAff(String(i.thread?.post2 || '').replace(/\r/g, '')).split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
   lines = lines.map((x) => x.replace(/\{\{\s*LINK_(\d+)\s*\}\}/g, (m, n) => { const p = picks[+n - 1]; used.add(+n - 1); return p?.link || '（這件商品沒有推廣連結）'; }));
   picks.forEach((p, k) => { if (!used.has(k) && p.link) lines.push(`${p.short || p.name}${p.why ? `｜${p.why}` : ''}`, p.link); });
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
@@ -120,7 +120,7 @@ function trOutHtml() {
 }
 function trFill() {
   const i = trItem(); if (!i?.thread?.post1) return;
-  const a = $('#trPost1'); if (a) a.value = i.thread.post1;
+  const a = $('#trPost1'); if (a) a.value = thNoAff(i.thread.post1);
   const b = $('#trPost2'); if (b) b.value = trPost2(i);
   if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
 }
