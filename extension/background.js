@@ -42,6 +42,9 @@ async function done(id, ok, msg, thTab) {
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name.startsWith('pub:')) {
     const id = a.name.slice(4), q = (await get(L, 'queue')) || [];
+    // 正在發或已經發成功的不再排（網站重新交排程時，避免同一篇發兩次）
+    const busy = await get(L, 'busy'), R = (await get(L, 'results')) || {};
+    if (busy?.id === id || R[id]?.ok) return;
     if (!q.includes(id)) q.push(id);
     await set(L, { queue: q }); next();
   } else if (a.name === 'pub-watch') next();

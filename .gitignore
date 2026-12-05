@@ -11,3 +11,7 @@ promo/
 
 # 酷澎 Partners API 金鑰（不可提交）
 Partners API.txt
+
+# 部署時自動產生（scripts/build-ext.mjs）
+public/tomatopick-threads.zip
+public/ext.json

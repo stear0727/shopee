@@ -1,4 +1,5 @@
 [build]
+  command = "node scripts/build-ext.mjs"
   publish = "public"
   functions = "netlify/functions"
 

@@ -13,6 +13,25 @@ const thCtx = () => (location.hash === '#trend' ? 'trend' : 'thread');
 // imgs：[{ name, ai, br, post, hit }]：給 AI（長邊 1024）、預覽圖（1200）、要發的圖（2048）
 const th = { get imgs() { return TH_CTX[thCtx()].imgs; }, set imgs(v) { TH_CTX[thCtx()].imgs = v; }, get for() { return TH_CTX[thCtx()].for; }, set for(v) { TH_CTX[thCtx()].for = v; }, drag: null };
 const TOKEN = '{{BRIDGE_URL}}';
+
+/* ---------- 擴充功能：從本站下載、安裝步驟、檢查有沒有新版 ---------- */
+// 壓縮檔與 ext.json 在部署時由 scripts/build-ext.mjs 從 extension/ 產生
+const EXT_ZIP = '/tomatopick-threads.zip';
+let extLatest = '';
+// 1.6.0 以前的版本不會告訴網站版本號，當作舊版
+const extVer = () => document.documentElement.dataset.tpThreadsExtVer || (document.documentElement.dataset.tpThreadsExt === '1' ? '1.5' : '');
+const extOld = () => { const a = extVer().split('.').map(Number), b = extLatest.split('.').map(Number); if (!extVer() || !extLatest) return false; for (let k = 0; k < 3; k++) if ((a[k] || 0) !== (b[k] || 0)) return (a[k] || 0) < (b[k] || 0); return false; };
+const extUpdMsg = () => `🔔 擴充功能有新版 v${esc(extLatest)}（你的是 v${esc(extVer())}）：<a href="${EXT_ZIP}" download>下載新版</a>，解壓縮後覆蓋原本的資料夾，到 <code>chrome://extensions</code> 按它的重新載入 🔄，再重新整理這頁。`;
+const extUpdHtml = () => `<p class="th-extupd"${extOld() ? '' : ' hidden'}>${extOld() ? extUpdMsg() : ''}</p>`;
+function extUpdFill() { $$('.th-extupd').forEach((p) => { p.hidden = !extOld(); p.innerHTML = extOld() ? extUpdMsg() : ''; }); }
+fetch('/ext.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { extLatest = String(j?.version || ''); extUpdFill(); }).catch(() => {});
+const extSteps = () => `<ol class="th-steps">
+  <li><a class="btn pri th-dl" href="${EXT_ZIP}" download>⬇️ 下載擴充功能</a></li>
+  <li>在下載的 <code>tomatopick-threads.zip</code> 上按右鍵 →「解壓縮全部」，把解出來的 <code>tomatopick-threads</code> 資料夾放在固定位置（例如「文件」），之後不要刪掉或移動。</li>
+  <li>Chrome 網址列輸入 <code>chrome://extensions</code>，開啟右上角的「開發人員模式」。</li>
+  <li>按「載入未封裝項目」，選剛剛的 <code>tomatopick-threads</code> 資料夾。</li>
+  <li>回到這頁重新整理。</li>
+</ol>`;
 const TH_COLORS = { red: ['#e11d48', '#ffffff', '紅底白字'], yellow: ['#facc15', '#111111', '黃底黑字'], white: ['#ffffff', '#e11d48', '白底紅字'], black: ['#111111', '#fde047', '黑底黃字'] };
 
 function thCanvas(im, max) {
@@ -316,8 +335,9 @@ function thOutHtml() {
     <div class="th-pub${thMobile() ? ' off' : ''}">
       <div class="th-pub-head">
         <h3>🚀 自動發布到 Threads</h3>
-        ${thMobile() ? '<span class="th-badge">手機不能用</span>' : document.documentElement.dataset.tpThreadsExt === '1' ? '<span class="th-badge ok">擴充功能已安裝</span>' : '<span class="th-badge">尚未安裝擴充功能</span>'}
+        ${thMobile() ? '<span class="th-badge">手機不能用</span>' : document.documentElement.dataset.tpThreadsExt === '1' ? `<span class="th-badge ok">擴充功能已安裝${extVer() ? ` v${esc(extVer())}` : ''}</span>` : '<span class="th-badge">尚未安裝擴充功能</span>'}
       </div>
+      ${thMobile() ? '' : extUpdHtml()}
       <ol class="th-flow">
         <li>填第一則</li><li>新增到串文</li><li>填第二則${thHas(i) && thPics(i).some((q) => q.use) ? '＋圖片' : ''}</li><li>發佈</li>
       </ol>
@@ -327,12 +347,7 @@ function thOutHtml() {
       </div>
       <details class="th-extneed" id="thExtNeed"${document.documentElement.dataset.tpThreadsExt === '1' ? ' hidden' : ''}>
         <summary>怎麼安裝擴充功能（只要一次）</summary>
-        <ol class="th-steps">
-          <li>Chrome 網址列輸入 <code>chrome://extensions</code>。</li>
-          <li>開啟右上角的「開發人員模式」。</li>
-          <li>按「載入未封裝項目」，選 <code>C:\\claude_cc\\shoopee\\extension</code> 資料夾。</li>
-          <li>回到這頁重新整理。</li>
-        </ol>
+        ${extSteps()}
         <p class="hint">還沒裝好前，可以先用「剪貼簿接力」：每次切回這個分頁會自動複製下一項，你在 Threads 貼上即可。</p>
         <div class="acts"><button type="button" data-act="thRelayStart">改用剪貼簿接力</button></div>
       </details>`}

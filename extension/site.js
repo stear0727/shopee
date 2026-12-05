@@ -1,5 +1,6 @@
 // 在 Tomatopick 網站上：告訴網站「擴充功能已安裝」，並把網站送來的要求轉給背景程式
 document.documentElement.dataset.tpThreadsExt = '1';
+try { document.documentElement.dataset.tpThreadsExtVer = chrome.runtime.getManifest().version; } catch {}
 window.addEventListener('message', (e) => {
   if (e.source !== window || e.origin !== location.origin) return;
   const m = e.data;

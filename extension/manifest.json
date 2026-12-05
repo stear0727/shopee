@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tomatopick → Threads 自動填文",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Tomatopick：自動發布到 Threads（填好兩則、可自動按發佈），以及發布清單的定時發文。",
   "permissions": [
     "storage",

@@ -7,7 +7,85 @@ const PUB_ST = { wait: '未排程', sched: '已排程', gen: '產生串文中', 
 // 舊資料的補充說明裡有「價格：」那行就拿掉
 const pubNoPrice = (t) => String(t || '').split('\n').filter((x) => !/^\s*價格[：:]/.test(x)).join('\n');
 const pubList = () => store.get('pubList', []).map((r) => (/^\s*價格[：:]/m.test(r.note || '') ? { ...r, note: pubNoPrice(r.note) } : r));
-const pubSave = (L) => store.set('pubList', L);
+/* ---------- 雲端同步：手機排好、按同步，發文電腦自動接手 ----------
+ * 每筆有修改時間 mt，合併時取較新的；刪除留下 pubTomb，避免被別台的舊資料加回來。
+ * 發文電腦（pubHost）：只有這台會交給擴充功能排定時器，並每分鐘檢查雲端有沒有新資料。 */
+const pubHash = (r) => { const { mt, ...x } = r; return hashStr(JSON.stringify(x)); };
+let pubUpT = 0;
+function pubSave(L) {
+  const prev = new Map(store.get('pubList', []).map((r) => [r.id, r])), now = Date.now(), tomb = store.get('pubTomb', {});
+  let ch = false;
+  for (const r of L) { const p = prev.get(r.id); if (!p || pubHash(p) !== pubHash(r)) { r.mt = now; ch = true; } else if (!r.mt) r.mt = p.mt || now; prev.delete(r.id); }
+  for (const id of prev.keys()) { tomb[id] = now; ch = true; }
+  store.set('pubList', L); store.set('pubTomb', tomb);
+  if (!ch) return;
+  markDirty();
+  // 發文電腦沒有人在按同步：狀態（發布中、已發布、失敗）自動傳回雲端，手機才看得到
+  if (pubIsHost()) { clearTimeout(pubUpT); pubUpT = setTimeout(() => syncNow(), 1500); }
+}
+const pubDev = () => { let d = store.get('pubDev', ''); if (!d) { d = 'dev_' + uid(); store.set('pubDev', d); } return d; };
+const pubHost = () => store.get('pubHost', null);
+const pubIsHost = () => pubExt() && !thMobile() && pubHost()?.id === pubDev();
+function pubSyncData() { return { list: store.get('pubList', []), tomb: store.get('pubTomb', {}), host: pubHost() }; }
+function pubSyncMerge(rp) {
+  if (!rp || typeof rp !== 'object') return false;
+  let ch = false;
+  const tomb = store.get('pubTomb', {});
+  for (const [id, t] of Object.entries(rp.tomb || {})) if (!(tomb[id] >= t)) { tomb[id] = t; ch = true; }
+  const map = new Map(store.get('pubList', []).map((r) => [r.id, r]));
+  for (const ri of Array.isArray(rp.list) ? rp.list : []) {
+    if (!ri?.id) continue;
+    const li = map.get(ri.id);
+    if (!li) { if (!(tomb[ri.id] >= (ri.mt || 0))) { map.set(ri.id, ri); ch = true; } }
+    else if ((ri.mt || 0) > (li.mt || 0)) { map.set(ri.id, ri); ch = true; }
+  }
+  for (const [id, t] of Object.entries(tomb)) { const r = map.get(id); if (r && (r.mt || 0) <= t) { map.delete(id); ch = true; } }
+  const old = Date.now() - 30 * 864e5; for (const id in tomb) if (tomb[id] < old) delete tomb[id];
+  // 發文電腦：換了一台以設定時間較新的為準；同一台合併名字（較新的）與測試連線的 ping／pong（取較大）
+  const lh = pubHost(), rh = rp.host;
+  if (rh?.id) {
+    let nh = null;
+    if (!lh || rh.id !== lh.id) { if (!lh || (rh.at || 0) > (lh.at || 0)) nh = rh; }
+    else {
+      const m = { id: lh.id, at: Math.max(lh.at || 0, rh.at || 0), name: (rh.nameAt || 0) > (lh.nameAt || 0) ? rh.name : lh.name, nameAt: Math.max(lh.nameAt || 0, rh.nameAt || 0), ping: Math.max(lh.ping || 0, rh.ping || 0), pong: Math.max(lh.pong || 0, rh.pong || 0) };
+      if (JSON.stringify(m) !== JSON.stringify({ id: lh.id, at: lh.at || 0, name: lh.name, nameAt: lh.nameAt || 0, ping: lh.ping || 0, pong: lh.pong || 0 })) nh = m;
+    }
+    if (nh) { store.set('pubHost', nh); ch = true; }
+  }
+  store.set('pubList', [...map.values()]); store.set('pubTomb', tomb);
+  if (ch) setTimeout(pubAfterMerge, 0);
+  return ch;
+}
+// 收到別台的清單後：發文電腦把新的排程交給擴充功能；有人按「測試連線」就回應
+function pubAfterMerge() {
+  if (pubExt() && !thMobile()) pubSync(true);
+  const h = pubHost();
+  if (pubIsHost() && (h.ping || 0) > (h.pong || 0)) { store.set('pubHost', { ...h, pong: h.ping }); markDirty(); syncNow(); }
+  pubDraw();
+}
+function pubClaim(name) {
+  const h = pubHost(), mine = h?.id === pubDev(), now = Date.now();
+  store.set('pubHost', { id: pubDev(), name: name || (mine && h.name) || '發文電腦', nameAt: now, at: mine ? h.at : now, ping: mine ? h.ping || 0 : 0, pong: mine ? h.pong || 0 : 0 });
+  markDirty(); syncNow().then(() => pubSync(true)); pubDraw();
+}
+let pubPingMsg = '';
+function pubHostHtml() {
+  const h = pubHost(), mine = pubIsHost();
+  const who = !h ? '<b>還沒有發文電腦</b>：請在要負責發文的電腦（裝好擴充功能）打開這頁按「設為發文電腦」。'
+    : `發文電腦：<b>${esc(h.name)}</b>${mine ? '（就是這台）' : ''}${pubPingMsg && !mine ? `　${pubPingMsg}` : ''}`;
+  const btns = (h && !mine ? '<button type="button" class="ghost" data-act="pubPing">測試連線</button>' : '')
+    + (pubExt() && !thMobile() ? `<button type="button" class="ghost" data-act="pubClaim">${mine ? '改名字' : '設為發文電腦'}</button>` : '');
+  return `<div class="pub-host"><span>🖥️ ${who}</span>${btns ? `<span class="pub-host-b">${btns}</span>` : ''}</div>`;
+}
+// 發文電腦：每分鐘輕量檢查雲端（只讀版本時間），有新資料才同步下來（不會定時回報在線，要知道就按「測試連線」）
+setInterval(async () => {
+  if (!pubIsHost() || syncing || location.protocol === 'file:') return;
+  try {
+    const hd = {}; if (S.accessCode) hd['x-access-code'] = S.accessCode;
+    const j = await (await fetch('/api/data?check=1', { headers: hd, cache: 'no-store' })).json();
+    if (j?.ok && j.at > (syncAt || 0)) await syncNow();
+  } catch { /* 網路不穩，下次再試 */ }
+}, 60e3);
 const pubExt = () => document.documentElement.dataset.tpThreadsExt === '1';
 const pubPad = (n) => String(n).padStart(2, '0');
 const pubLocal = (d) => `${d.getFullYear()}-${pubPad(d.getMonth() + 1)}-${pubPad(d.getDate())}T${pubPad(d.getHours())}:${pubPad(d.getMinutes())}`;
@@ -52,8 +130,11 @@ async function pubGen(r, btn) {
     const p1 = t(v.post1) || t(v.first), p2 = t(v.post2) || t(v.second);
     return p1.trim() && (p2.trim() || thInline(tpl || v.template)) ? { ...v, p1, p2 } : null;
   };
+  const ids = (r.imgs || []).map((x) => x.id);
+  const images = (await Promise.all((await Promise.all(ids.map(pubImgGet))).map((d) => (d ? pubImgAi(d) : null)))).filter(Boolean);
+  if (images.length < ids.length) throw new Error('有圖片讀不到（可能還沒同步到雲端），請重新選圖片或稍後再試');
   const once = async () => { const j = await ai('thread_post', { note: `${pubNoPrice(r.note)}
-（不要寫任何價格或金額）`, mall: mallOf(r.url), images: [], tpl }, btn); return norm(j.json || looseJSON(j.text)); };
+（不要寫任何價格或金額）`, mall: mallOf(r.url), images, tpl }, btn); return norm(j.json || looseJSON(j.text)); };
   let o = null;
   try { o = await once(); } catch (e) { if (e.status !== 504) throw e; }
   if (!o) o = await once();   // 格式不完整或逾時：再試一次
@@ -62,9 +143,60 @@ async function pubGen(r, btn) {
   const s = (v, n) => String(v ?? '').trim().slice(0, n);
   const post2raw = thInline(tp) ? thReplyFor(tp, s(o.kw, 20).replace(/[「」"]/g, '')) : thClean(s(o.p2, 800));
   r.tplUsed = tp;
-  r.post1 = thDot(thNoAff(thMeta(thClean(s(o.p1, 1500)), true)));
+  r.post1 = thDot(thNoAff(thMeta(thClean(s(o.p1, 1500)), !ids.length)));
+  // AI 選用的圖片與順序；AI 從圖片讀到的數字（發文前檢查用）
+  if (ids.length) {
+    const src = Array.isArray(o.images) ? o.images : [], at = (k) => src.find((x) => Number(x?.index) === k) || {};
+    let use = ids.map((id, k) => ({ id, k, g: at(k) })).filter((x) => x.g.use !== false).sort((a, c) => (Number(a.g.order) || 99) - (Number(c.g.order) || 99) || a.k - c.k).map((x) => x.id);
+    if (!use.length) use = ids.slice();
+    r.imgUse = use;
+  } else r.imgUse = [];
+  r.facts = (Array.isArray(o.facts) ? o.facts : []).map((x) => s(x, 200)).filter(Boolean).slice(0, 12);
   r.post2 = thDot(thPost2({ aff: r.url, thread: { post2: post2raw } }));
   r.warn = (Array.isArray(o.warnings) ? o.warnings : []).map((x) => s(x, 200)).filter(Boolean).slice(0, 6);
+}
+
+
+/* ---------- 圖片（選填）：和串文發布一樣，AI 會看圖寫串文，選用的圖依序放在第二則 ----------
+ * 本機存在 IndexedDB；同時上傳到雲端（/api/img），手機選的圖發文電腦才拿得到。清單只記圖片編號。 */
+const PUB_IMG_MAX = 4;
+const pubIdb = () => new Promise((ok, no) => { const q = indexedDB.open('tp-pub', 1); q.onupgradeneeded = () => q.result.createObjectStore('img'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+async function pubIdbDo(mode, fn) { const db = await pubIdb(); return new Promise((ok, no) => { const t = db.transaction('img', mode), q = fn(t.objectStore('img')); t.oncomplete = () => ok(q?.result); t.onerror = () => no(t.error); }); }
+const pubImgHd = () => { const h = {}; if (S.accessCode) h['x-access-code'] = S.accessCode; return h; };
+async function pubImgUp(id, data) {
+  try { const r = await fetch(`/api/img?id=${id}`, { method: 'PUT', headers: pubImgHd(), body: data }); return r.ok; } catch { return false; }
+}
+async function pubImgGet(id) {
+  const loc = await pubIdbDo('readonly', (s) => s.get(id)).catch(() => null); if (loc) return loc;
+  try {
+    const j = await (await fetch(`/api/img?id=${id}`, { headers: pubImgHd(), cache: 'no-store' })).json();
+    if (j?.ok && j.data) { pubIdbDo('readwrite', (s) => s.put(j.data, id)).catch(() => {}); return j.data; }
+  } catch { /* 拿不到 */ }
+  return null;
+}
+function pubImgDrop(ids) {
+  for (const id of ids || []) { pubIdbDo('readwrite', (s) => s.delete(id)).catch(() => {}); fetch(`/api/img?id=${id}`, { method: 'DELETE', headers: pubImgHd() }).catch(() => {}); }
+}
+// 讀檔 → 縮到最長邊 1600px 的 JPEG
+const pubImgRead = (f) => new Promise((ok, no) => {
+  const url = URL.createObjectURL(f), im = new Image();
+  im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85)); };
+  im.onerror = () => { URL.revokeObjectURL(url); no(new Error(`「${f.name}」讀不出來，請換一張（建議 JPG／PNG）`)); };
+  im.src = url;
+});
+// 給 AI 看的縮小版（1024px）
+const pubImgAi = (data) => new Promise((ok) => {
+  const im = new Image();
+  im.onload = () => { const k = Math.min(1, 1024 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok({ mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.8).split(',')[1] }); };
+  im.onerror = () => ok(null); im.src = data;
+});
+// 要放進第二則的圖片：AI 選用的（依它排的順序）；之後才加的圖還沒重新產生就全部放
+const pubImgUse = (r) => { const ids = (r.imgs || []).map((x) => x.id), use = (r.imgUse || []).filter((id) => ids.includes(id)); return use.length && !r.stale ? use : ids; };
+// 還沒傳到雲端的圖補傳（排入排程交給發文電腦前）
+async function pubImgEnsure(L) {
+  let bad = 0;
+  for (const r of L) for (const x of r.imgs || []) if (!x.up) { const d = await pubImgGet(x.id); if (d && await pubImgUp(x.id, d)) x.up = true; else bad++; }
+  return bad;
 }
 
 /* ---------- 發文前檢查：有問題就不發，標成失敗並寫原因 ---------- */
@@ -76,7 +208,8 @@ ${p2}`, bad = [];
   if ([...p1].length > 500) bad.push(`第一則超過 Threads 上限 500 字（${[...p1].length} 字）`);
   if ([...p2].length > 500) bad.push(`第二則超過 Threads 上限 500 字（${[...p2].length} 字）`);
   if (/【[^】]*】|\{\{[^}]*\}\}/.test(both)) bad.push('有沒換掉的【】或 {{ }} 佔位文字');
-  const meta = both.match(/補充說明|截圖|圖片|圖一|圖二|沒有提到|未提供|沒有附圖/);
+  // 有附圖時，模板 C 第二則本來就用「圖一）」介紹每張圖，不算說明用字
+  const meta = both.match(r.imgs?.length ? /補充說明|截圖|沒有提到|未提供|沒有附圖/ : /補充說明|截圖|圖片|圖一|圖二|沒有提到|未提供|沒有附圖/);
   if (meta) bad.push(`出現說明用的字「${meta[0]}」`);
   if (!r.url || !p2.includes(r.url)) bad.push('第二則沒有分潤連結');
   if (/https?:\/\//.test(p1)) bad.push('第一則有網址（連結只能放第二則）');
@@ -85,9 +218,10 @@ ${p2}`, bad = [];
 
   // ① 資訊是否符合：數字要在補充說明／商品名稱裡找得到（10 以下的小數字當作「3 件事」這類寫法，不檢查）
   const nums = (t) => (String(t).replace(/https?:\/\/\S+/g, '').replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(\.\d+)?/g) || []).map((x) => String(Number(x)));
-  const known = new Set([...nums(r.note || ''), ...nums(r.name || '')]);
+  const known = new Set([...nums(r.note || ''), ...nums(r.name || ''), ...nums((r.facts || []).join(' '))]);
   const odd = [...new Set(nums(p1).concat(nums(p2)))].filter((x) => Number(x) > 10 && !known.has(x));
-  if (odd.length) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
+  // 有附圖時數字以圖片為準（AI 從圖片讀的），沒辦法用補充說明比對，就不檢查
+  if (odd.length && !r.imgs?.length) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
   const promo = both.match(/活動期間|限時|倒數|折價券|優惠券|折扣碼|滿額|買一送一|下殺|\d+\s*折/);
   if (promo && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
 
@@ -113,7 +247,9 @@ ${p2}`, bad = [];
 
 /* ---------- 送到 Threads（擴充功能自動填好兩則並按發佈） ---------- */
 async function pubSend(r) {
-  const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images: [], autoPost: true, pubId: r.id }, 15000);
+  const use = pubImgUse(r), images = (await Promise.all(use.map(pubImgGet))).filter(Boolean);
+  if (images.length < use.length) throw new Error('有圖片讀不到（可能還沒同步到雲端），這篇沒有發布');
+  const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images, autoPost: true, pubId: r.id }, 20000);
   if (!res?.ok) throw new Error(res?.error || '擴充功能沒有回應');
 }
 async function pubRun(id, btn) {
@@ -134,7 +270,7 @@ async function pubRun(id, btn) {
 // 把「已排程」的時間交給擴充功能（每次整份重送，刪除或改時間會一起更新）
 async function pubSync(quiet) {
   const L = pubList();
-  const items = L.filter((r) => r.status === 'sched' && pubWhen(r.at)).map((r) => ({ id: r.id, at: pubWhen(r.at) }));
+  const items = pubIsHost() ? L.filter((r) => r.status === 'sched' && pubWhen(r.at)).map((r) => ({ id: r.id, at: pubWhen(r.at) })) : [];
   const res = await pubAsk('pub-schedule', { items, origin: location.origin });
   if (!res && !quiet) toast('擴充功能沒有回應：請到 chrome://extensions 重新載入，再重新整理這頁');
   return !!res;
@@ -163,7 +299,7 @@ function pubActs(r) {
   const id = esc(r.id), lock = pubLock(r);
   if (r.status === 'posted') return `<button type="button" data-act="pubEdit" data-id="${id}">看串文</button><button type="button" class="ghost" data-act="pubDel" data-id="${id}">移除</button>`;
   return `<button type="button" data-act="pubEdit" data-id="${id}"${lock ? ' disabled' : ''}>${r.post1 ? '看／改串文' : '補充說明／產生'}</button>`
-    + `<button type="button" data-act="pubNow" data-id="${id}"${lock || thMobile() ? ' disabled' : ''}>立即發布</button>`
+    + (pubIsHost() ? `<button type="button" data-act="pubNow" data-id="${id}"${lock ? ' disabled' : ''}>立即發布</button>` : '')
     + `<button type="button" class="ghost" data-act="pubDel" data-id="${id}"${lock && r.status !== 'posted' ? ' disabled' : ''}>移除</button>`;
 }
 const pubTime = (r) => `<input type="datetime-local" data-pid="${esc(r.id)}" data-f="at" value="${esc(r.at || '')}"${pubLock(r) ? ' disabled' : ''} aria-label="發布時間">`;
@@ -172,13 +308,13 @@ const pubGenTxt = (r) => (!r.post1 ? '時間到才產生' : r.status !== 'posted
 function pubTable(L) {
   return `<div class="tw"><table class="pub-tbl"><thead><tr><th>#</th><th>商品／活動</th><th>發布時間</th><th>串文模板</th><th>串文</th><th>狀態</th><th>操作</th></tr></thead><tbody>
     ${L.map((r, k) => `<tr class="pub-tr st-${r.status}"><td>${k + 1}</td>
-      <td><b>${esc(r.name)}</b><br><span class="muted sm">${PUB_SRC[r.src] || ''}</span>${r.err && r.status !== 'posted' ? `<br><span class="err sm">${esc(r.err)}</span>` : ''}</td>
+      <td><b>${esc(r.name)}</b>${r.imgs?.length ? ` <span class="tag">🖼️${r.imgs.length}</span>` : ''}<br><span class="muted sm">${PUB_SRC[r.src] || ''}</span>${r.err && r.status !== 'posted' ? `<br><span class="err sm">${esc(r.err)}</span>` : ''}</td>
       <td>${pubTime(r)}</td><td>${pubTpl(r)}</td><td class="sm">${pubGenTxt(r)}</td><td>${pubBadge(r)}${r.status === 'posted' && pubPostedAt(r) ? `<br><span class="muted sm">${esc(pubPostedAt(r))}</span>` : ''}</td><td class="cp-tacts">${pubActs(r)}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 function pubCards(L) {
   return `<div class="cards">${L.map((r, k) => `<div class="pc pub-card st-${r.status}">
-    <div class="pub-top"><span class="pub-n">${k + 1}</span><div class="pub-name"><b>${esc(r.name)}</b><span class="muted sm">${PUB_SRC[r.src] || ''}</span></div>${pubBadge(r)}</div>
+    <div class="pub-top"><span class="pub-n">${k + 1}</span><div class="pub-name"><b>${esc(r.name)}${r.imgs?.length ? ` <span class="tag">🖼️${r.imgs.length}</span>` : ''}</b><span class="muted sm">${PUB_SRC[r.src] || ''}</span></div>${pubBadge(r)}</div>
     <div class="pub-set"><label>發布時間${pubTime(r)}</label><label>串文模板${pubTpl(r)}</label></div>
     <p class="muted sm">${r.status === 'posted' ? `發布於 ${esc(pubPostedAt(r) || '')}` : `串文：${pubGenTxt(r)}`}</p>
     ${r.post1 ? `<p class="pub-peek">${esc(r.post1.split('\n').slice(0, 3).join(' '))}</p>` : ''}
@@ -196,12 +332,14 @@ function pubDraw() {
   const nReady = todo.filter((r) => r.at && !['gen', 'sent'].includes(r.status)).length;
   el.innerHTML = `
     <div class="card pub-head">
-      <div class="th-pub-head"><b>排程發布</b>${thMobile() ? '<span class="th-badge">手機不能排程</span>' : pubExt() ? '<span class="th-badge ok">擴充功能已安裝</span>' : '<span class="th-badge">尚未安裝擴充功能</span>'}</div>
-      <p class="hint">時間到時，擴充功能會自動產生串文、開啟 Threads、填好兩則並按「發佈」。<b>發布時間電腦與 Chrome 要開著</b>（這個網頁可以關）；電腦關機錯過的，下次打開 Chrome 會補發。${pubExt() ? '' : '請先到「串文發布」頁照步驟安裝擴充功能。'}</p>
+      <div class="th-pub-head"><b>排程發布</b>${thMobile() ? '<span class="th-badge">手機：設定好交給發文電腦</span>' : pubExt() ? `<span class="th-badge ok">擴充功能已安裝${extVer() ? ` v${esc(extVer())}` : ''}</span>` : '<span class="th-badge">尚未安裝擴充功能</span>'}</div>
+      <p class="hint">時間到時，發文電腦的擴充功能會自動產生串文、開啟 Threads、填好兩則並按「發佈」。<b>手機也能加入、設定、按「排入排程」</b>，會自動同步，發文電腦一分鐘內接手；發文電腦的 Chrome 與這個網頁要開著。</p>
+      ${pubHostHtml()}
+      ${thMobile() ? '' : pubExt() ? extUpdHtml() : `<details class="th-extneed" open><summary>先安裝擴充功能（只要一次）</summary>${extSteps()}</details>`}
       ${todo.length ? `<div class="pub-fill"><label>從<input type="datetime-local" id="pubFrom" value="${esc(keep.from || pubLocal(now))}"></label>
         <label>每隔<select id="pubGap">${[[30, '30 分鐘'], [60, '1 小時'], [120, '2 小時'], [180, '3 小時'], [360, '6 小時'], [1440, '1 天']].map(([v, t]) => `<option value="${v}"${String(keep.gap || 120) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <button type="button" class="pri" data-act="pubFill">幫還沒設時間的排上時間</button></div>
-        <div class="acts"><button type="button" class="pri" data-act="pubSchedule"${thMobile() ? ' disabled' : ''}>排入排程（${nReady} 篇）</button>
+        <div class="acts"><button type="button" class="pri" data-act="pubSchedule">排入排程（${nReady} 篇）</button>
         <button type="button" data-act="pubGenAll">先產生全部串文</button></div>` : ''}
     </div>
     ${L.length ? `<div class="cp-h2"><h2>清單（未發布 ${todo.length}${nDone ? `｜已發布 ${nDone}` : ''}）</h2><div class="tabs cp-view" role="tablist" aria-label="顯示方式">${[['table', '表格'], ['card', '卡片']].map(([k, l]) => `<button type="button" role="tab" data-act="pubView" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div></div>
@@ -220,6 +358,12 @@ function pubDlg(id) {
     <div class="pub-dlg" data-pid="${esc(r.id)}">
       <label>串文模板${pubTpl(r)}</label>
       <label>補充說明（AI 依這段寫；沒寫的數字不會亂編）<textarea data-pid="${esc(r.id)}" data-f="note" rows="4"${ro}>${esc(r.note || '')}</textarea></label>
+      <div class="pub-imgs"><b>圖片（選填，最多 ${PUB_IMG_MAX} 張）</b>
+        <p class="hint">跟串文發布一樣：AI 會看圖片寫串文（數字、期限以圖片為準），選用的圖片依序放在第二則。沒有圖片就只照補充說明寫。</p>
+        <div class="pub-thumbs">${(r.imgs || []).map((x, k) => { const on = pubImgUse(r).includes(x.id); return `<figure class="${r.post1 && !r.stale && !on ? 'off' : ''}"><img data-img="${esc(x.id)}" alt="圖片 ${k + 1}"><figcaption>${r.post1 && !r.stale ? (on ? `第二則第 ${pubImgUse(r).indexOf(x.id) + 1} 張` : 'AI 沒選用') : `圖片 ${k + 1}`}${x.up ? '' : '｜⚠️ 未上傳'}</figcaption>${ro ? '' : `<button type="button" class="ghost" data-act="pubImgDel" data-id="${esc(r.id)}" data-img="${esc(x.id)}" aria-label="移除圖片 ${k + 1}">✕</button>`}</figure>`; }).join('')}</div>
+        ${ro || (r.imgs || []).length >= PUB_IMG_MAX ? '' : `<label class="btn pub-imgpick">🖼️ 選擇圖片<input type="file" accept="image/*" multiple hidden data-pubimg="${esc(r.id)}"></label>`}
+        ${r.imgs?.length && r.post1 && r.stale ? '<p class="err sm">圖片改過了，請按「重新產生」讓 AI 看新的圖片。</p>' : ''}
+      </div>
       ${r.post1 ? `<p class="muted sm">已產生（模板 ${esc(thTplName(r.tplUsed || 'A'))}）。發布時用下面這份，可以直接修改。</p>
         <label>第一則<textarea data-pid="${esc(r.id)}" data-f="post1" rows="8"${ro}>${esc(r.post1)}</textarea></label>
         <label>第二則<textarea data-pid="${esc(r.id)}" data-f="post2" rows="3"${ro}>${esc(r.post2)}</textarea></label>
@@ -229,7 +373,25 @@ function pubDlg(id) {
     </div>
     <div class="btns">${ro ? '' : `<button type="button" class="pri" data-act="pubGenOne" data-id="${esc(r.id)}">${r.post1 ? '重新產生' : '先產生串文'}</button>`}<button type="button" class="ghost" data-act="closeDlg">關閉</button></div>`;
   if (!d.open) d.showModal();
+  $$('img[data-img]', d).forEach(async (im) => { const u = await pubImgGet(im.dataset.img); if (u) im.src = u; else im.alt = '讀不到這張圖片'; });
 }
+// 選擇圖片：縮圖後存本機並上傳雲端
+document.addEventListener('change', async (e) => {
+  const id = e.target.dataset?.pubimg; if (!id) return;
+  const files = [...(e.target.files || [])].filter((f) => /^image\//.test(f.type)); if (!files.length) return;
+  const L0 = pubList(), r0 = L0.find((x) => x.id === id); if (!r0) return;
+  const room = PUB_IMG_MAX - (r0.imgs || []).length; if (files.length > room) toast(`最多 ${PUB_IMG_MAX} 張，只加入前 ${room} 張`);
+  toast('圖片處理中…');
+  const add = [];
+  for (const f of files.slice(0, room)) {
+    try { const data = await pubImgRead(f), iid = 'img_' + uid(); await pubIdbDo('readwrite', (st) => st.put(data, iid)); add.push({ id: iid, up: await pubImgUp(iid, data) }); }
+    catch (er) { toast(er.message || String(er)); }
+  }
+  const L = pubList(), r = L.find((x) => x.id === id); if (!r) return;
+  r.imgs = [...(r.imgs || []), ...add]; if (r.post1) r.stale = true;
+  pubSave(L); pubDlg(id);
+  if (add.some((x) => !x.up)) toast('圖片已存在這台，但上傳雲端失敗：排入排程時會再試一次');
+});
 
 // 修改欄位就存（改時間或模板後，已排程的要重新排）
 document.addEventListener('change', (e) => {
@@ -262,7 +424,6 @@ Object.assign(ACT, {
     pubSave(L); pubDraw(); toast(n ? `已幫 ${n} 篇排上時間，確認後按「排入排程」` : '每一篇都已經有時間了');
   },
   async pubSchedule(b) {
-    if (!pubExt()) { toast('還沒安裝擴充功能，請先到「串文發布」頁照步驟安裝'); return; }
     const L = pubList(), now = Date.now();
     const ready = L.filter((r) => r.status !== 'posted' && !['gen', 'sent'].includes(r.status) && r.at);
     if (!ready.length) { toast('請先幫每一篇設定發布時間'); return; }
@@ -270,6 +431,13 @@ Object.assign(ACT, {
     if (past.length && !confirm(`有 ${past.length} 篇的時間已經過了，排入後會馬上依序發布。確定嗎？`)) return;
     ready.forEach((r) => { r.status = 'sched'; r.err = ''; });
     pubSave(L);
+    if (!pubIsHost()) {
+      const h = pubHost(); b.disabled = true;
+      if (await pubImgEnsure(ready)) { b.disabled = false; pubSave(L); toast('有圖片傳不到雲端，發文電腦會拿不到：請檢查網路後再按一次「排入排程」'); ready.forEach((x) => { x.status = 'wait'; }); pubSave(L); pubDraw(); return; }
+      pubSave(L); await syncNow(); b.disabled = false; pubDraw();
+      toast(!h ? `已排入 ${ready.length} 篇，但還沒有發文電腦：請在要發文的電腦打開發布清單按「設為發文電腦」` : syncDirty ? '同步失敗，請按右上角同步再試一次' : `已排入 ${ready.length} 篇並同步，「${h.name}」一分鐘內會接手`);
+      return;
+    }
     if (await pubSync()) { toast(`已排入 ${ready.length} 篇，時間到會自動發布`); }
     else { ready.forEach((r) => { r.status = 'wait'; }); pubSave(L); }
     pubDraw();
@@ -280,6 +448,30 @@ Object.assign(ACT, {
     pubSave(L); if ($('#dlg').open) pubDlg(r.id); else pubDraw();
   },
   pubEdit(b) { pubDlg(b.dataset.id); },
+  pubImgDel(b) {
+    const L = pubList(), r = L.find((x) => x.id === b.dataset.id); if (!r) return;
+    r.imgs = (r.imgs || []).filter((x) => x.id !== b.dataset.img); if (r.post1) r.stale = true;
+    pubImgDrop([b.dataset.img]); pubSave(L); pubDlg(r.id);
+  },
+  // 測試連線：寫一個 ping 到雲端，發文電腦一分鐘內會同步到並回應 pong；這頁每 10 秒看一次，最多等 2 分半
+  async pubPing(b) {
+    const h = pubHost(); if (!h) return;
+    const t = Date.now(); store.set('pubHost', { ...h, ping: t }); markDirty();
+    b.disabled = true; pubPingMsg = '⏳ 測試中…（發文電腦約一分鐘內回應）'; pubDraw();
+    for (let k = 0; k < 16; k++) {
+      await syncNow();
+      if ((pubHost()?.pong || 0) >= t) { pubPingMsg = `<span class="ok">✅ 連線正常（${Math.round((Date.now() - t) / 1000)} 秒回應）</span>`; pubDraw(); return; }
+      if (syncDirty && k === 0) { pubPingMsg = '<span class="err">❌ 這支裝置同步失敗，請檢查網路或存取碼</span>'; pubDraw(); return; }
+      await new Promise((ok) => setTimeout(ok, 10e3));
+    }
+    pubPingMsg = '<span class="err">❌ 2 分半內沒有回應：發文電腦可能關機、Chrome 或 Tomatopick 網頁沒開</span>'; pubDraw();
+  },
+  pubClaim() {
+    const h = pubHost(), mine = pubIsHost();
+    if (!mine && h && !confirm(`目前的發文電腦是「${h.name}」。改由這台負責發文？（那台會停止發文）`)) return;
+    const name = prompt('幫這台電腦取個名字（手機上會顯示）', mine ? h.name : '家裡電腦'); if (name === null) return;
+    pubClaim(name.trim().slice(0, 20) || '發文電腦'); toast('這台就是發文電腦了');
+  },
   pubView(b) { store.set('pubView', b.dataset.v); pubDraw(); },
   async pubGenAll(b) {
     const L = pubList(), todo = L.filter((r) => r.status !== 'posted' && !['gen', 'sent'].includes(r.status) && (!r.post1 || r.stale));
@@ -301,9 +493,10 @@ Object.assign(ACT, {
   async pubDel(b) {
     const L = pubList(), r = L.find((x) => x.id === b.dataset.id); if (!r) return;
     if (!confirm(`從發布清單移除「${r.name}」？`)) return;
+    pubImgDrop((r.imgs || []).map((x) => x.id));
     pubSave(L.filter((x) => x !== r)); if (r.status === 'sched') await pubSync(true); pubDraw();
   },
-  pubClearDone() { pubSave(pubList().filter((r) => r.status !== 'posted')); pubDraw(); },
+  pubClearDone() { const L = pubList(); pubImgDrop(L.filter((r) => r.status === 'posted').flatMap((r) => (r.imgs || []).map((x) => x.id))); pubSave(L.filter((r) => r.status !== 'posted')); pubDraw(); },
 });
 
 // 從其他頁回來時更新結果；擴充功能發完一篇會通知這頁
@@ -315,8 +508,15 @@ RENDER.publist = renderPublist;
 // 擴充功能定時叫醒：?run=ID → 產生串文並送去發布
 (() => {
   const q = new URLSearchParams(location.search), id = q.get('run'); if (!id) return;
+  window.pubRunTab = true;
   history.replaceState(null, '', location.pathname + '#publist');
   let n = 0; const go = () => { if (!pubExt() && n++ < 20) { setTimeout(go, 300); return; } route(); pubRun(id); };
   setTimeout(go, 300);
 })();
 if (location.hash === '#publist' && !location.search.includes('run=')) route();
+
+// 打開網站同步完：裝了擴充功能的電腦，沒有發文電腦就自動設為這台；不是發文電腦的就清掉自己的定時器（避免兩台都發）
+firstSync.then(() => {
+  if (!pubExt() || thMobile() || window.pubRunTab) return;
+  if (!pubHost()) pubClaim('發文電腦'); else pubSync(true);
+});

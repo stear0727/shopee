@@ -1468,10 +1468,12 @@ function cpSyncMerge(rc) {
   }
   return changed;
 }
-const syncPayload = () => ({ items, tomb, cp: cpSyncData(), settings: { ...Object.fromEntries(SYNC_SETTINGS.map((k) => [k, S[k]])), at: S.setAt || 0 } });
+const syncPayload = () => ({ items, tomb, cp: cpSyncData(), pub: typeof pubSyncData === 'function' ? pubSyncData() : undefined, settings: { ...Object.fromEntries(SYNC_SETTINGS.map((k) => [k, S[k]])), at: S.setAt || 0 } });
 function mergeRemote(remote) {
   if (!remote) return false;
   let changed = cpSyncMerge(remote.cp);
+  // 發布清單（手機排好、電腦接手發文）
+  if (typeof pubSyncMerge === 'function' && pubSyncMerge(remote.pub)) changed = true;
   for (const [id, t] of Object.entries(remote.tomb || {})) if (!(tomb[id] >= t)) tomb[id] = t;
   const map = new Map(items.map((i) => [i.id, i]));
   for (const ri of remote.items || []) {
