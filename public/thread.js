@@ -303,19 +303,36 @@ function thFile(k) {
   const bin = atob(cv.toDataURL('image/jpeg', 0.92).split(',')[1]), u = new Uint8Array(bin.length);
   for (let j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
   const no = thPics(i).filter((q) => q.use).indexOf(p) + 1;
-  return new File([u], `${slugify(i.thread.title || i.name || 'post') || 'post'}-${no || k + 1}.jpg`, { type: 'image/jpeg' });
+  const f = new File([u], `${slugify(i.thread.title || i.name || 'post') || 'post'}-${no || k + 1}.jpg`, { type: 'image/jpeg' }); f._u = u; return f;
+}
+function thDlBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+// 不壓縮的 ZIP（JPG 本身已壓縮），同步產生
+const TH_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function thZip(ents) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const { name, data } of ents) {
+    let c = 0xFFFFFFFF; for (let j = 0; j < data.length; j++) c = TH_CRC[(c ^ data[j]) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+    const nm = enc.encode(name), h = new DataView(new ArrayBuffer(30)), d = new DataView(new ArrayBuffer(46));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, 0, 2], [12, 0x21, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, v, z]) => z === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, 0, 2], [14, 0x21, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, z]) => z === 4 ? d.setUint32(o, v, true) : d.setUint16(o, v, true));
+    parts.push(h, nm, data); cen.push(d, nm); off += 30 + nm.length + data.length;
+  }
+  const size = cen.reduce((n, x) => n + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [8, ents.length, 2], [10, ents.length, 2], [12, size, 4], [16, off, 4]].forEach(([o, v, z]) => z === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
+  return new Blob([...parts, ...cen, e], { type: 'application/zip' });
+}
+function thDlZip(files) {
+  // 直接用 thFile 留下的位元組打包（同步，才不會失去點擊當下的下載許可）
+  const z = thZip(files.map((f) => ({ name: f.name, data: f._u })));
+  thDlBlob(z, files[0].name.replace(/-\d+\.jpg$/, '') + '.zip');
 }
 // 回傳 true＝已用分享選單處理（含使用者自己取消）；false＝不支援，改用一般下載
 async function thShare(files) {
   if (!thMobile() || !files.length || !navigator.canShare?.({ files })) return false;
   try { await navigator.share({ files }); return true; } catch (e) { return e.name === 'AbortError'; }
-}
-function thSave(b, k) {
-  const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === k); if (!p) return;
-  const cv = document.createElement('canvas'); thRender(cv, k, p);
-  const list = thPics(i).filter((q) => q.use), no = list.indexOf(p) + 1;
-  const a = document.createElement('a'); a.download = `${slugify(i.thread.title || i.name || 'post') || 'post'}-${no || k + 1}.jpg`;
-  return new Promise((ok) => cv.toBlob((bl) => { a.href = URL.createObjectURL(bl); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); ok(); }, 'image/jpeg', 0.92));
 }
 
 Object.assign(ACT, {
@@ -371,18 +388,19 @@ Object.assign(ACT, {
   thOvAdd(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.push({ t: '重點文字', box: [450, 200, 550, 800], c: 'red' }); save.i(); thRedrawOut(); },
   thOvSz(b) { const { k, o } = thP(`${b.dataset.k}:${b.dataset.j}`); if (!o) return; o.s = Math.round(Math.min(4, Math.max(0.3, (+o.s || 1) * +b.dataset.d)) * 100) / 100; save.i(); thDraw(k); },
   thOvDel(b) { const i = thItem(), p = i?.thread?.pics?.find((q) => q.k === +b.dataset.k); if (!p) return; p.ov.splice(+b.dataset.j, 1); save.i(); thRedrawOut(); },
-  async thDlOne(b) {
+  // 電腦：在點擊當下同步產生並下載（非同步才下載會被 Chrome 當成自動下載而擋掉）；全部要發的圖片打包成一個 ZIP
+  thDlOne(b) {
     if (!thHas(thItem())) return;
-    const k = +b.dataset.k;
-    if (thMobile()) { const f = thFile(k); if (f && await thShare([f])) return; }
-    thSave(b, k);
+    const f = thFile(+b.dataset.k); if (!f) return;
+    if (thMobile()) { thShare([f]).then((ok) => { if (!ok) thDlBlob(f, f.name); }); return; }
+    thDlBlob(f, f.name);
   },
-  async thDlAll() {
+  thDlAll() {
     const i = thItem(); if (!thHas(i)) return;
-    const list = thPics(i).filter((q) => q.use);
-    if (thMobile() && await thShare(list.map((p) => thFile(p.k)).filter(Boolean))) return;
-    for (const p of list) { await thSave(null, p.k); await new Promise((r) => setTimeout(r, 400)); }   // 間隔一下，瀏覽器才不會擋連續下載
-    toast(`已下載 ${list.length} 張`);
+    const files = thPics(i).filter((q) => q.use).map((p) => thFile(p.k)).filter(Boolean); if (!files.length) return;
+    if (thMobile()) { thShare(files).then((ok) => { if (!ok) thDlZip(files); }); return; }
+    if (files.length === 1) thDlBlob(files[0], files[0].name); else thDlZip(files);
+    toast(files.length === 1 ? '已下載 1 張' : `已下載 ZIP（${files.length} 張圖片）`);
   },
   thNew() { store.set('thLast', ''); th.imgs = []; th.for = ''; const u = $('#thUrl'), n = $('#thNote'); if (u) u.value = ''; if (n) n.value = ''; renderThread(); window.scrollTo(0, 0); },
 });

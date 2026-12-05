@@ -1450,10 +1450,28 @@ function stampItems() {
   snap = next; store.set('snap', snap); store.set('tomb', tomb);
   return changed;
 }
-const syncPayload = () => ({ items, tomb, settings: { ...Object.fromEntries(SYNC_SETTINGS.map((k) => [k, S[k]])), at: S.setAt || 0 } });
+// 酷澎推廣紀錄（統計頁列出的推廣商品／活動、已產生的分潤連結）也要跟著同步，電腦與手機的統計才會一致
+const CP_SYNC = ['cpPromo', 'cpPromoEv', 'cpLinks'];
+const cpSyncData = () => Object.fromEntries(CP_SYNC.map((k) => [k, store.get(k, {})]));
+function cpSyncMerge(rc) {
+  let changed = false;
+  for (const k of CP_SYNC) {
+    const R = rc?.[k]; if (!R || typeof R !== 'object') continue;
+    const L = store.get(k, {}); let ch = false;
+    for (const [id, v] of Object.entries(R)) {
+      const l = L[id];
+      // 連結：本機沒有才補；推廣紀錄：取最後推廣時間較新的，最早推廣時間取較早的
+      if (l === undefined) { L[id] = v; ch = true; }
+      else if (k !== 'cpLinks' && v && typeof v === 'object' && String(v.at || '') > String(l.at || '')) { L[id] = { ...l, ...v, first: [l.first, v.first].filter(Boolean).sort()[0] || v.first }; ch = true; }
+    }
+    if (ch) { store.set(k, L); changed = true; }
+  }
+  return changed;
+}
+const syncPayload = () => ({ items, tomb, cp: cpSyncData(), settings: { ...Object.fromEntries(SYNC_SETTINGS.map((k) => [k, S[k]])), at: S.setAt || 0 } });
 function mergeRemote(remote) {
   if (!remote) return false;
-  let changed = false;
+  let changed = cpSyncMerge(remote.cp);
   for (const [id, t] of Object.entries(remote.tomb || {})) if (!(tomb[id] >= t)) tomb[id] = t;
   const map = new Map(items.map((i) => [i.id, i]));
   for (const ri of remote.items || []) {
@@ -1486,7 +1504,9 @@ async function syncNow(retry = 0) {
     lastPull = Date.now();
     if (mergeRemote(j.data)) softRefresh();
     // 本機有修改（或雲端還是空的）才上傳；只是收到別台的更新時不重複上傳
-    if (syncDirty || (!j.at && items.length)) {
+    // 本機有雲端還沒有的酷澎推廣紀錄（例如更新前就推廣過的）也要上傳
+    const cpNeed = CP_SYNC.some((k) => Object.keys(store.get(k, {})).some((id) => !(id in (j.data?.cp?.[k] || {}))));
+    if (syncDirty || cpNeed || (!j.at && items.length)) {
       const sentDirty = syncDirty; syncDirty = false; store.set('syncDirty', false);
       const p = await fetch('/api/data', { method: 'PUT', headers: h, body: JSON.stringify({ data: syncPayload(), base: j.at }) });
       const pj = await p.json().catch(() => ({ ok: false, error: `HTTP ${p.status}` }));

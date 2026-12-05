@@ -43,7 +43,7 @@ async function cpLink(kind, cid, btn) {
   const j = await cpApi('link', kind === 'e' ? { eventIds: [cid], subParam: `ev_${cid}` } : { productIds: [cid] }, btn);
   const u = j.data?.[0]?.shortenUrl;
   if (!u || !okDest(u)) throw new Error('酷澎沒有回傳可用的推廣連結（部分商品不開放分潤）');
-  L[k] = u; store.set('cpLinks', L); return u;
+  L[k] = u; store.set('cpLinks', L); markDirty(); return u;
 }
 // 推廣過的活動（複製活動連結或做串文時記下），點擊統計會列出
 const cpEvFind = (eid) => (cp.res.events?.list || []).find((x) => x.id === eid) || store.get('cpPromoEv', {})[eid];
@@ -51,7 +51,7 @@ function cpPromoEv(ev) {
   if (!ev?.id) return;
   const M = store.get('cpPromoEv', {}), o = M[ev.id] || {};
   M[ev.id] = { id: ev.id, name: ev.name || o.name || '', banner: ev.banner || o.banner || '', start: ev.start || o.start || '', end: ev.end || o.end || '', first: o.first || new Date().toISOString(), at: new Date().toISOString() };
-  store.set('cpPromoEv', M);
+  store.set('cpPromoEv', M); markDirty();
 }
 const cpItem = (pid) => items.find((i) => i.id === `cp_${pid}`);
 const cpFind = (pg, pid) => (cp.res[pg]?.list || []).find((p) => p.id === pid) || store.get('cpPromo', {})[pid];
@@ -60,7 +60,7 @@ function cpPromo(p) {
   if (!p?.id) return;
   const M = store.get('cpPromo', {}), o = M[p.id] || {};
   M[p.id] = { id: p.id, name: p.name || o.name || '', price: p.price ?? o.price ?? 0, img: p.img || o.img || '', first: o.first || new Date().toISOString(), at: new Date().toISOString() };
-  store.set('cpPromo', M);
+  store.set('cpPromo', M); markDirty();
 }
 
 /* ---------- 商品卡片 ---------- */
