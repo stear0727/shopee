@@ -11,7 +11,7 @@ window.addEventListener('message', (e) => {
   if (!chrome.runtime?.id) { ack(false, '擴充功能剛更新過，請重新整理這一頁再按一次'); return; }
   const ask = (msg, cb) => { try { chrome.runtime.sendMessage(msg, (r) => cb(r, chrome.runtime.lastError?.message)); } catch { ack(false, '擴充功能剛更新過，請重新整理這一頁再按一次'); } };
   if (m.type === 'threads-post') {
-    const job = { post1: String(m.post1 || ''), post2: String(m.post2 || ''), images: Array.isArray(m.images) ? m.images.slice(0, 10) : [], autoPost: m.autoPost === true, pubId: m.pubId ? String(m.pubId) : '' };
+    const job = { post1: String(m.post1 || ''), post2: String(m.post2 || ''), images: Array.isArray(m.images) ? m.images.slice(0, 10) : [], autoPost: m.autoPost === true, imgAt: m.imgAt === 1 ? 1 : 2, pubId: m.pubId ? String(m.pubId) : '' };
     ask({ type: 'job', job }, (r, err) => ack(!!r?.ok, r?.error || err || ''));
   } else if (m.type === 'pub-schedule') {
     ask({ type: 'schedule', items: Array.isArray(m.items) ? m.items : [], origin: location.origin }, (r, err) => ack(!!r?.ok, err || ''));

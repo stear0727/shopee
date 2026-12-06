@@ -720,3 +720,9 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
   .pub-card .acts button{min-height:36px}
 }
 @media (max-width:700px){.pub-tbl .pt-st .muted{white-space:nowrap}}
+.th-hand{align-items:flex-end}
+.th-hand label{flex:1 1 220px;margin:0}
+.th-hand label small{display:block;margin-top:2px}
+.th-hand button{white-space:nowrap}
+.pub-hostline a{font-weight:600}
+#setHost .pub-host{margin-top:4px}

@@ -127,6 +127,9 @@
     if (!first) { say(/login|accounts/.test(location.pathname) ? '請先登入 Threads，登入後回到 Tomatopick 再按一次「自動發布到 Threads」。' : '找不到發文框（Threads 可能改版了）。請改用手動貼上。', 'err'); report(false, /login|accounts/.test(location.pathname) ? '請先登入 Threads，登入後回到 Tomatopick 再按一次「自動發布到 Threads」。' : '找不到發文框（Threads 可能改版了）。請改用手動貼上。'); return; }
     const miss = [];
     if (!(await putText(first, job.post1))) miss.push('第一則文字');
+    // 趨勢貼文：圖片放在第一則
+    const files = (job.images || []).map(toFile), imgFirst = job.imgAt === 1 && files.length;
+    if (imgFirst && !(await putImages(first, files))) miss.push('第一則的圖片');
     const add = addThreadBtn();
     if (!add) { say(`第一則已填好，但找不到「新增到串文」（Threads 可能改版了）。\n請自己按「新增到串文」，再把第二則的圖片與文字貼上。`, 'err'); report(false, `第一則已填好，但找不到「新增到串文」（Threads 可能改版了）。\n請自己按「新增到串文」，再把第二則的圖片與文字貼上。`); return; }
     // 第二則：「新增到串文」可能是按鈕，也可能本身就是預留的輸入框；任何一個「不是第一則」的輸入框出現就用它
@@ -163,8 +166,7 @@
       say(`第一則已填好，但找不到第二則的輸入框。請自己按「新增到串文」，再把第二則貼上（回 Tomatopick 可複製）。\n（偵錯：${dbg}）`, 'err'); report(false, `第一則已填好，但找不到第二則的輸入框。請自己按「新增到串文」，再把第二則貼上（回 Tomatopick 可複製）。\n（偵錯：${dbg}）`); return;
     }
     second.focus(); await sleep(300);
-    const files = (job.images || []).map(toFile);
-    if (!(await putImages(second, files))) miss.push('第二則的圖片');
+    if (files.length && !imgFirst && !(await putImages(second, files))) miss.push('第二則的圖片');
     if (!(await putText(second, job.post2))) miss.push('第二則文字');
     chrome.runtime.sendMessage({ type: 'doneJob' });
     if (job.autoPost && !miss.length) { await autoPost(); return; }

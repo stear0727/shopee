@@ -332,34 +332,56 @@ function thOutHtml() {
     <p class="hint">Threads 一則貼文只能有 1 個主題標籤，可挑一個放進貼文；全部 5 個可用在 Instagram、Facebook 等平台。</p>` : ''}
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從圖片讀到、文案用到的數字與日期</summary><ul>${list(t.facts)}</ul></details>` : ''}
     <p class="hint">發文順序：第一則只放文字；在同一個編輯頁按「新增到串文」加第二則（文字＋依順序貼上圖片），兩則一起發佈。</p>
-    <div class="th-pub${thMobile() ? ' off' : ''}">
+    ${thPubBlock(i, t, 'thread')}
+    <div class="acts"><button type="button" data-act="thNew">做下一則</button></div>
+  </div>`;
+}
+// 「自動發布到 Threads」區塊（串文發布、趨勢貼文共用）
+// 電腦（有擴充功能）：直接開 Threads 填好並發佈；手機：交給發文電腦（放進發布清單、同步過去，由發文電腦發）
+function thPubBlock(i, t, ctx) {
+  const mob = thMobile(), ext = document.documentElement.dataset.tpThreadsExt === '1', tr = ctx === 'trend';
+  const hasPic = thHas(i) && thPics(i).some((q) => q.use), h = typeof pubHost === 'function' ? pubHost() : null;
+  const flow = tr ? `<li>填第一則${hasPic ? '＋圖片' : ''}</li><li>新增到串文</li><li>填第二則</li><li>發佈</li>`
+    : `<li>填第一則</li><li>新增到串文</li><li>填第二則${hasPic ? '＋圖片' : ''}</li><li>發佈</li>`;
+  return `<div class="th-pub" data-pubctx="${ctx}">
       <div class="th-pub-head">
         <h3>🚀 自動發布到 Threads</h3>
-        ${thMobile() ? '<span class="th-badge">手機不能用</span>' : document.documentElement.dataset.tpThreadsExt === '1' ? `<span class="th-badge ok">擴充功能已安裝${extVer() ? ` v${esc(extVer())}` : ''}</span>` : '<span class="th-badge">尚未安裝擴充功能</span>'}
+        ${mob ? `<span class="th-badge${h ? ' ok' : ''}">${h ? `由「${esc(h.name)}」發布` : '還沒有發文電腦'}</span>` : ext ? `<span class="th-badge ok">擴充功能已安裝${extVer() ? ` v${esc(extVer())}` : ''}</span>` : '<span class="th-badge">尚未安裝擴充功能</span>'}
       </div>
-      ${thMobile() ? '' : extUpdHtml()}
-      <ol class="th-flow">
-        <li>填第一則</li><li>新增到串文</li><li>填第二則${thHas(i) && thPics(i).some((q) => q.use) ? '＋圖片' : ''}</li><li>發佈</li>
-      </ol>
-      ${thMobile() ? `<p class="hint">自動發布要靠電腦版 Chrome 的擴充功能。手機請用上面的複製按鈕與「下載全部要發的圖片」手動發文。</p>` : `<div class="th-pub-go">
-        <label class="th-auto"><input type="checkbox" id="thAutoPost"${store.get('thAutoPost', true) ? ' checked' : ''}><span>填好後自動按「發佈」<small>倒數 5 秒，按 Threads 右上角提示可取消</small></span></label>
+      ${mob ? '' : extUpdHtml()}
+      <ol class="th-flow">${flow}</ol>
+      ${mob ? `<p class="hint">手機會把這則（文字、${hasPic ? '圈好重點的圖片、' : ''}連結）交給發文電腦，${h ? `由「${esc(h.name)}」` : '由發文電腦'}自動發到 Threads；發文電腦的 Chrome 與 Tomatopick 網頁要開著。結果可以在「發布清單」看。</p>
+      ${h ? '' : '<p class="err sm">還沒有發文電腦：請在要負責發文的電腦（裝好擴充功能）打開「發布清單」按「設為發文電腦」。</p>'}
+      <div class="th-pub-go th-hand">
+        <label>發布時間<input type="datetime-local" data-handat aria-label="發布時間"><small class="muted">不選就是馬上發</small></label>
+        <button type="button" class="pri" data-act="thHandoff"${h ? '' : ' disabled'}>交給發文電腦發布</button>
+      </div>` : `<div class="th-pub-go">
+        <label class="th-auto"><input type="checkbox" data-autopost${store.get('thAutoPost', true) ? ' checked' : ''}><span>填好後自動按「發佈」<small>倒數 5 秒，按 Threads 右上角提示可取消</small></span></label>
         <button type="button" class="pri" data-act="thPublish">自動發布到 Threads</button>
       </div>
-      <details class="th-extneed" id="thExtNeed"${document.documentElement.dataset.tpThreadsExt === '1' ? ' hidden' : ''}>
+      <details class="th-extneed" data-extneed${ext ? ' hidden' : ''}>
         <summary>怎麼安裝擴充功能（只要一次）</summary>
         ${extSteps()}
-        <p class="hint">還沒裝好前，可以先用「剪貼簿接力」：每次切回這個分頁會自動複製下一項，你在 Threads 貼上即可。</p>
-        <div class="acts"><button type="button" data-act="thRelayStart">改用剪貼簿接力</button></div>
+        ${tr ? '' : `<p class="hint">還沒裝好前，可以先用「剪貼簿接力」：每次切回這個分頁會自動複製下一項，你在 Threads 貼上即可。</p>
+        <div class="acts"><button type="button" data-act="thRelayStart">改用剪貼簿接力</button></div>`}
       </details>`}
-      <div class="th-relay" id="thRelay" hidden>
+      ${tr ? '' : `<div class="th-relay" id="thRelay" hidden>
         <p class="th-relay-now" id="thRelayNow"></p>
         <ol class="th-steps" id="thRelayList"></ol>
         <div class="acts"><button type="button" data-act="thRelayPrev">← 上一項</button><button type="button" data-act="thRelayAgain">重新複製這一項</button><button type="button" data-act="thRelayNext">下一項 →</button></div>
         <p class="hint">要貼的位置：第一則文字貼在第一則；在第一則下方按「新增到串文」加第二則，圖片和第二則文字都貼在第二則。${t.topic ? `主題選「${esc(t.topic)}」。` : ''}Threads 要求登入的話，登入後回來再按一次「自動發布到 Threads」。</p>
-      </div>
-    </div>
-    <div class="acts"><button type="button" data-act="thNew">做下一則</button></div>
-  </div>`;
+      </div>`}
+    </div>`;
+}
+// 這一頁要發的內容：兩則文字、要發的圖片（已畫上標註）、連結；趨勢貼文的圖片放第一則
+function thPubData() {
+  const ctx = thCtx(), i = thItem(), tr = ctx === 'trend', V = $(`#v-${ctx}`);
+  const post1 = thDot(thNoAff(((tr ? $('#trPost1', V) : $('#thPost', V))?.value || i?.thread?.post1 || '').trim()));
+  const post2 = thDot(((tr ? $('#trPost2', V) : $('#thReply', V))?.value || '').trim());
+  const used = thHas(i) ? thPics(i).filter((q) => q.use) : [];
+  const images = used.map((p) => { const cv = document.createElement('canvas'); thRender(cv, p.k, p); return cv.toDataURL('image/jpeg', 0.92); });
+  const url = tr ? (i?.trend?.picks?.[0]?.link || '') : (i?.aff || '');
+  return { ctx, i, V, post1, post2, images, imgAt: tr ? 1 : 2, url, lost: !used.length && !!i?.thread?.pics?.length };
 }
 // 剪貼簿接力：一次只能放一樣東西（瀏覽器限制），所以依序放，切回分頁時自動換下一項
 function thClipImg(k) {
@@ -543,13 +565,11 @@ Object.assign(ACT, {
   thCopyTopic(b) { const t = thItem()?.thread?.topic; if (t) copy(t, b); },
   // 自動發布：開啟 Threads 發文框，並用「剪貼簿接力」依序複製第一則 → 圖片 → 第二則文字（每次切回這個分頁自動換下一項）
   thPublish(b) {
-    const i = thItem(), post1 = thDot(thNoAff(($('#thPost')?.value || i?.thread?.post1 || '').trim()));
-    if (!post1) { toast('第一則是空的'); return; }
-    if (document.documentElement.dataset.tpThreadsExt !== '1') { const n = $('#thExtNeed'); if (n) { n.hidden = false; n.open = true; n.scrollIntoView({ block: 'nearest' }); } toast('還沒安裝擴充功能，請照下面的步驟裝一次'); return; }
-    const used = thHas(i) ? thPics(i).filter((q) => q.use) : [];
-    if (!used.length && i.thread?.pics?.length) toast('重新整理後原圖已不在，這次不會放圖片');
-    const images = used.map((p) => { const cv = document.createElement('canvas'); thRender(cv, p.k, p); return cv.toDataURL('image/jpeg', 0.92); });
-    const post2 = thDot(($('#thReply')?.value || '').trim());
+    const d = thPubData();
+    if (!d.post1) { toast('第一則是空的'); return; }
+    if (document.documentElement.dataset.tpThreadsExt !== '1') { const n = $('[data-extneed]', d.V); if (n) { n.hidden = false; n.open = true; n.scrollIntoView({ block: 'nearest' }); } toast('還沒安裝擴充功能，請照下面的步驟裝一次'); return; }
+    if (d.lost) toast('重新整理後原圖已不在，這次不會放圖片');
+    const autoPost = !!$('[data-autopost]', d.V)?.checked; store.set('thAutoPost', autoPost);
     const on = (e) => {
       if (e.source !== window || e.data?.source !== 'tp-ext' || e.data.type !== 'ack') return;
       window.removeEventListener('message', on); clearTimeout(tm); b.disabled = false;
@@ -557,8 +577,31 @@ Object.assign(ACT, {
     };
     const tm = setTimeout(() => { window.removeEventListener('message', on); b.disabled = false; toast('擴充功能沒有回應，請到 chrome://extensions 重新載入它，再重新整理這頁'); }, 8000);
     window.addEventListener('message', on); b.disabled = true;
-    const autoPost = !!$('#thAutoPost')?.checked; store.set('thAutoPost', autoPost);
-    window.postMessage({ source: 'tomatopick', type: 'threads-post', post1, post2, images, autoPost }, location.origin);
+    window.postMessage({ source: 'tomatopick', type: 'threads-post', post1: d.post1, post2: d.post2, images: d.images, imgAt: d.imgAt, autoPost }, location.origin);
+  },
+  // 手機：交給發文電腦（放進發布清單並同步，發文電腦接手發布）
+  async thHandoff(b) {
+    const d = thPubData(), h = pubHost();
+    if (!d.post1) { toast('第一則是空的'); return; }
+    if (!h) { toast('還沒有發文電腦：請在電腦上打開「發布清單」按「設為發文電腦」'); return; }
+    if (d.lost) toast('重新整理後原圖已不在，這次不會放圖片');
+    const atIn = $('[data-handat]', d.V)?.value || '', at = atIn || pubLocal(new Date());
+    b.disabled = true; const old = b.textContent; b.textContent = d.images.length ? '上傳圖片中…' : '同步中…';
+    try {
+      const imgOut = [];
+      for (const data of d.images) {
+        const iid = 'img_' + uid(); await pubIdbDo('readwrite', (st) => st.put(data, iid));
+        if (!(await pubImgUp(iid, data))) { pubImgDrop([...imgOut.map((x) => x.id), iid]); throw new Error('圖片傳不到雲端，請檢查網路後再按一次'); }
+        imgOut.push({ id: iid, up: true });
+      }
+      const L = pubList();
+      L.push({ id: 'pub_' + uid(), src: d.ctx === 'trend' ? 'tr' : 'th', ref: d.i?.id || '', name: d.i?.name || '串文', url: d.url, note: '', tpl: '', at, status: 'sched', manual: true,
+        post1: d.post1, post2: d.post2, tplUsed: d.i?.thread?.template || '', imgs: [], imgOut, imgAt: d.imgAt, createdAt: new Date().toISOString() });
+      pubSave(L);
+      b.textContent = '同步中…'; await syncNow();
+      toast(syncDirty ? '已放進發布清單，但同步失敗：請按右上角同步再試一次' : `已交給「${h.name}」，${atIn ? `${atIn.replace('T', ' ')} 發布` : '一分鐘內會發布'}；結果可在「發布清單」看`);
+    } catch (e) { toast(e.message || String(e)); }
+    b.disabled = false; b.textContent = old;
   },
   thRelayStart() {
     const i = thItem(), text = thNoAff(($('#thPost')?.value || i?.thread?.post1 || '').trim());

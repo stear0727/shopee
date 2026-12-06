@@ -115,6 +115,7 @@ function trOutHtml() {
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從文章用到的事實與數字</summary><ul>${list(t.facts)}</ul></details>` : ''}
     ${g?.url ? `<p class="hint">文章來源：<a href="${esc(safeUrl(g.url) || '#')}" target="_blank" rel="noopener noreferrer">${esc(g.site || g.url)}</a></p>` : ''}
     <p class="hint">發文順序：先發第一則（附上圖片），再到自己的貼文底下回覆第二則。這件商品會列進「點擊統計」的各商品成效。</p>
+    ${thPubBlock(i, t, 'trend')}
     <div class="acts"><button type="button" data-act="trNew">做下一則</button></div>
   </div>`;
 }

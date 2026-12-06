@@ -61,22 +61,30 @@ function pubAfterMerge() {
   if (pubExt() && !thMobile()) pubSync(true);
   const h = pubHost();
   if (pubIsHost() && (h.ping || 0) > (h.pong || 0)) { store.set('pubHost', { ...h, pong: h.ping }); markDirty(); syncNow(); }
-  pubDraw();
+  pubListRedraw();
 }
 function pubClaim(name) {
   const h = pubHost(), mine = h?.id === pubDev(), now = Date.now();
   store.set('pubHost', { id: pubDev(), name: name || (mine && h.name) || '發文電腦', nameAt: now, at: mine ? h.at : now, ping: mine ? h.ping || 0 : 0, pong: mine ? h.pong || 0 : 0 });
-  markDirty(); syncNow().then(() => pubSync(true)); pubDraw();
+  markDirty(); syncNow().then(() => pubSync(true)); pubListRedraw();
 }
 let pubPingMsg = '';
 function pubHostHtml() {
   const h = pubHost(), mine = pubIsHost();
-  const who = !h ? '<b>還沒有發文電腦</b>：請在要負責發文的電腦（裝好擴充功能）打開這頁按「設為發文電腦」。'
+  const who = !h ? '<b>還沒有發文電腦</b>：請在要負責發文的電腦（裝好擴充功能）打開設定頁按「設為發文電腦」。'
     : `發文電腦：<b>${esc(h.name)}</b>${mine ? '（就是這台）' : ''}${pubPingMsg && !mine ? `　${pubPingMsg}` : ''}`;
   const btns = (h && !mine ? '<button type="button" class="ghost" data-act="pubPing">測試連線</button>' : '')
     + (pubExt() && !thMobile() ? `<button type="button" class="ghost" data-act="pubClaim">${mine ? '改名字' : '設為發文電腦'}</button>` : '');
   return `<div class="pub-host"><span>🖥️ ${who}</span>${btns ? `<span class="pub-host-b">${btns}</span>` : ''}</div>`;
 }
+// 設定頁的「發文電腦」卡片：綁定這台電腦、測試連線
+function pubHostDraw() {
+  const el = $('#setHost'); if (!el) return;
+  el.innerHTML = `<h2>發文電腦（手機交給電腦自動發 Threads）</h2>${pubHostHtml()}
+    <p class="hint">發布清單的排程、手機上的「交給發文電腦發布」，都由這台電腦的擴充功能發到 Threads（這台的 Chrome 與 Tomatopick 網頁要開著）。只能指定一台，避免重複發文。${pubExt() && !thMobile() ? '' : '<br>要設定發文電腦，請在裝好擴充功能的電腦上打開這一頁。'}</p>`;
+}
+const pubListRedraw = () => { pubDraw(); pubHostDraw(); };
+{ const rs = RENDER.settings; RENDER.settings = () => { rs(); pubHostDraw(); }; }
 // 發文電腦：每分鐘輕量檢查雲端（只讀版本時間），有新資料才同步下來（不會定時回報在線，要知道就按「測試連線」）
 setInterval(async () => {
   if (!pubIsHost() || location.protocol === 'file:') return;
@@ -222,6 +230,8 @@ async function pubImgEnsure(L) {
 }
 
 /* ---------- 發文前檢查：有問題就不發，標成失敗並寫原因 ---------- */
+// 有附圖、或是在串文發布／趨勢貼文寫好交過來的：內容以圖片、文章為準，不用補充說明比對數字、活動、價格
+const pubFree = (r) => !!(r.imgs?.length || r.imgOut?.length || r.manual);
 function pubCheck(r) {
   const p1 = String(r.post1 || ''), p2 = String(r.post2 || ''), both = `${p1}
 ${p2}`, bad = [];
@@ -231,22 +241,22 @@ ${p2}`, bad = [];
   if ([...p2].length > 500) bad.push(`第二則超過 Threads 上限 500 字（${[...p2].length} 字）`);
   if (/【[^】]*】|\{\{[^}]*\}\}/.test(both)) bad.push('有沒換掉的【】或 {{ }} 佔位文字');
   // 有附圖時，模板 C 第二則本來就用「圖一）」介紹每張圖，不算說明用字
-  const meta = both.match(r.imgs?.length ? /補充說明|截圖|沒有提到|未提供|沒有附圖/ : /補充說明|截圖|圖片|圖一|圖二|沒有提到|未提供|沒有附圖/);
+  const meta = both.match(pubFree(r) ? /補充說明|截圖|沒有提到|未提供|沒有附圖/ : /補充說明|截圖|圖片|圖一|圖二|沒有提到|未提供|沒有附圖/);
   if (meta) bad.push(`出現說明用的字「${meta[0]}」`);
   if (!r.url || !p2.includes(r.url)) bad.push('第二則沒有分潤連結');
   if (/https?:\/\//.test(p1)) bad.push('第一則有網址（連結只能放第二則）');
   const price = both.match(/NT\$\s?\d|\$\s?\d[\d,]*|\d[\d,]*\s*(元|塊)(?![旦宵素])|售價|定價|原價|特價\s*\d|價格[：:]/);
-  if (price && !r.imgs?.length) bad.push(`寫了價格「${price[0]}」`);   // 有附圖時以圖片為主，可以寫圖上的價格
+  if (price && !pubFree(r)) bad.push(`寫了價格「${price[0]}」`);   // 有附圖時以圖片為主，可以寫圖上的價格
 
   // ① 資訊是否符合：數字要在補充說明／商品名稱裡找得到（10 以下的小數字當作「3 件事」這類寫法，不檢查）
   const nums = (t) => (String(t).replace(/https?:\/\/\S+/g, '').replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(\.\d+)?/g) || []).map((x) => String(Number(x)));
   const known = new Set([...nums(r.note || ''), ...nums(r.name || ''), ...nums((r.facts || []).join(' '))]);
   const odd = [...new Set(nums(p1).concat(nums(p2)))].filter((x) => Number(x) > 10 && !known.has(x));
   // 有附圖時數字以圖片為準（AI 從圖片讀的），沒辦法用補充說明比對，就不檢查
-  if (odd.length && !r.imgs?.length) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
+  if (odd.length && !pubFree(r)) bad.push(`有補充說明裡沒有的數字「${odd.slice(0, 3).join('、')}」（可能是 AI 編的）`);
   const promo = both.match(/活動期間|限時|倒數|折價券|優惠券|折扣碼|滿額|買一送一|下殺|\d+\s*折/);
   // 有附圖時以圖片為主：活動、優惠、限時折扣照圖片寫，不用補充說明比對
-  if (promo && !r.imgs?.length && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
+  if (promo && !pubFree(r) && !/活動|優惠|折|券|限時/.test(r.note || '')) bad.push(`提到補充說明沒有的活動或優惠「${promo[0]}」`);
 
   // ② 格式是否正確
   if (p1.split('\n').filter((x) => x.trim()).length < 3) bad.push('第一則少於 3 行，格式不對');
@@ -273,7 +283,7 @@ async function pubSend(r) {
   if (pubImgNeed(r)) throw new Error('圖片改過了，還沒重新產生串文，這篇沒有發布');
   const use = pubImgUse(r), images = (await Promise.all(use.map(pubImgGet))).filter(Boolean);
   if (images.length < use.length) throw new Error('有圖片讀不到（可能還沒同步到雲端），這篇沒有發布');
-  const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images, autoPost: true, pubId: r.id }, 20000);
+  const res = await pubAsk('threads-post', { post1: r.post1, post2: r.post2, images, imgAt: r.imgAt || 2, autoPost: true, pubId: r.id }, 20000);
   if (!res?.ok) throw new Error(res?.error || '擴充功能沒有回應');
 }
 async function pubRun(id, btn) {
@@ -311,7 +321,7 @@ async function pubPull() {
 }
 
 /* ---------- 頁面：表格／卡片（和點擊統計一樣可以切換），已發布的標上「✅ 已發布」 ---------- */
-const PUB_SRC = { 'cp-p': '酷澎商品', 'cp-e': '酷澎活動', shop: '蝦皮商品' };
+const PUB_SRC = { 'cp-p': '酷澎商品', 'cp-e': '酷澎活動', shop: '蝦皮商品', th: '串文發布', tr: '趨勢貼文' };
 const pubLock = (r) => ['gen', 'sent', 'posted'].includes(r.status);
 const pubT = (iso) => (iso ? String(iso).replace('T', ' ').slice(0, 16) : '');
 const pubPostedAt = (r) => { if (!r.doneAt) return pubT(r.sentAt); const d = new Date(r.doneAt); return Number.isFinite(d.getTime()) ? pubT(pubLocal(d)) : ''; };
@@ -327,8 +337,8 @@ function pubActs(r) {
     + `<button type="button" class="ghost" data-act="pubDel" data-id="${id}"${lock && r.status !== 'posted' ? ' disabled' : ''}>移除</button>`;
 }
 const pubTime = (r) => `<input type="datetime-local" data-pid="${esc(r.id)}" data-f="at" value="${esc(r.at || '')}"${pubLock(r) ? ' disabled' : ''} aria-label="發布時間">`;
-const pubTpl = (r) => `<select data-pid="${esc(r.id)}" data-f="tpl"${pubLock(r) ? ' disabled' : ''} aria-label="串文模板">${Object.entries(TH_TPL).map(([v, t]) => `<option value="${v}"${(r.tpl || '') === v ? ' selected' : ''}>${esc(t[0])}</option>`).join('')}</select>`;
-const pubGenTxt = (r) => (!r.post1 ? '時間到才產生' : r.status !== 'posted' && pubCheck(r).length ? '<span class="err">⚠️ 檢查沒過，時間到不會發</span>' : `已產生${r.stale ? '（改過設定，建議重新產生）' : ''}`);
+const pubTpl = (r) => r.manual ? `<span class="muted sm">${esc(r.tplUsed ? thTplName(r.tplUsed) : '已寫好')}</span>` : `<select data-pid="${esc(r.id)}" data-f="tpl"${pubLock(r) ? ' disabled' : ''} aria-label="串文模板">${Object.entries(TH_TPL).map(([v, t]) => `<option value="${v}"${(r.tpl || '') === v ? ' selected' : ''}>${esc(t[0])}</option>`).join('')}</select>`;
+const pubGenTxt = (r) => (r.manual && r.status !== 'posted' && !pubCheck(r).length ? '已寫好' : !r.post1 ? '時間到才產生' : r.status !== 'posted' && pubCheck(r).length ? '<span class="err">⚠️ 檢查沒過，時間到不會發</span>' : `已產生${r.stale ? '（改過設定，建議重新產生）' : ''}`);
 function pubTable(L) {
   return `<div class="tw"><table class="pub-tbl"><thead><tr><th>#</th><th>商品／活動</th><th>發布時間</th><th>串文模板</th><th>串文</th><th>狀態</th><th>操作</th></tr></thead><tbody>
     ${L.map((r, k) => `<tr class="pub-tr st-${r.status}"><td class="pt-n">${k + 1}</td>
@@ -370,7 +380,7 @@ function pubDraw() {
     <div class="card pub-head">
       <div class="th-pub-head"><b>排程發布</b>${thMobile() ? '<span class="th-badge">手機：設定好交給發文電腦</span>' : pubExt() ? `<span class="th-badge ok">擴充功能已安裝${extVer() ? ` v${esc(extVer())}` : ''}</span>` : '<span class="th-badge">尚未安裝擴充功能</span>'}</div>
       <p class="hint">時間到時，發文電腦的擴充功能會自動產生串文、開啟 Threads、填好兩則並按「發佈」。<b>手機也能加入、設定、按「排入排程」</b>，會自動同步，發文電腦一分鐘內接手；發文電腦的 Chrome 與這個網頁要開著。</p>
-      ${pubHostHtml()}
+      <p class="hint pub-hostline">🖥️ ${pubHost() ? `發文電腦：<b>${esc(pubHost().name)}</b>${pubIsHost() ? '（就是這台）' : ''}` : '<b class="err">還沒有發文電腦</b>'}｜<a href="#settings">到設定頁綁定電腦、測試連線</a></p>
       ${thMobile() ? '' : pubExt() ? extUpdHtml() : `<details class="th-extneed" open><summary>先安裝擴充功能（只要一次）</summary>${extSteps()}</details>`}
       ${todo.length ? `<div class="pub-fill"><label>從<input type="datetime-local" id="pubFrom" value="${esc(keep.from || pubLocal(now))}"></label>
         <label>每隔<select id="pubGap">${[[30, '30 分鐘'], [60, '1 小時'], [120, '2 小時'], [180, '3 小時'], [360, '6 小時'], [1440, '1 天']].map(([v, t]) => `<option value="${v}"${String(keep.gap || 120) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -392,6 +402,8 @@ function pubDlg(id) {
   d.innerHTML = `<div class="dlg-head"><h2>${esc(r.name)}</h2><button type="button" data-act="closeDlg" aria-label="關閉">✕</button></div>
     <p class="hint">${PUB_SRC[r.src] || ''}｜${pubBadge(r)}${r.at ? `｜預定 ${esc(pubT(r.at))}` : ''}</p>
     <div class="pub-dlg" data-pid="${esc(r.id)}">
+      ${r.manual ? `<p class="muted sm">這則是在「${PUB_SRC[r.src] || '其他頁面'}」寫好交過來的，發布時照下面的內容${r.imgOut?.length ? `，${r.imgOut.length} 張圖片放在第${r.imgAt === 1 ? '一' : '二'}則` : ''}。</p>
+        ${r.imgOut?.length ? `<div class="pub-thumbs out">${r.imgOut.map((x, k) => `<figure><a data-imgfull="${esc(x.id)}" title="看大圖"><img data-img="${esc(x.id)}" alt="圖片 ${k + 1}"></a><figcaption>第 ${k + 1} 張${x.up ? '' : '｜⚠️ 未上傳'}</figcaption></figure>`).join('')}</div>` : ''}` : `
       <label>串文模板${pubTpl(r)}</label>
       <label>補充說明（AI 依這段寫；沒寫的數字不會亂編）<textarea data-pid="${esc(r.id)}" data-f="note" rows="4"${ro}>${esc(r.note || '')}</textarea></label>
       <div class="pub-imgs"><b>圖片（選填，最多 ${PUB_IMG_MAX} 張）</b>
@@ -400,15 +412,15 @@ function pubDlg(id) {
         ${r.imgOut?.length && !pubImgNeed(r) ? `<b class="sm">發布用圖片（已圈重點、加標籤，依序放在第二則）</b><div class="pub-thumbs out">${r.imgOut.map((x, k) => `<figure><a data-imgfull="${esc(x.id)}" title="看大圖"><img data-img="${esc(x.id)}" alt="發布用圖片 ${k + 1}"></a><figcaption>第二則第 ${k + 1} 張${x.up ? '' : '｜⚠️ 未上傳'}</figcaption></figure>`).join('')}</div>` : ''}
         ${ro || (r.imgs || []).length >= PUB_IMG_MAX ? '' : `<label class="btn pub-imgpick">🖼️ 選擇圖片<input type="file" accept="image/*" multiple hidden data-pubimg="${esc(r.id)}"></label>`}
         ${r.post1 && pubImgNeed(r) ? '<p class="err sm">圖片改過了，請按「重新產生」：AI 會重新看圖、圈重點（排程時間到也會自動重新產生）。</p>' : ''}
-      </div>
-      ${r.post1 ? `<p class="muted sm">已產生（模板 ${esc(thTplName(r.tplUsed || 'A'))}）。發布時用下面這份，可以直接修改。</p>
+      </div>`}
+      ${r.post1 ? `${r.manual ? '' : `<p class="muted sm">已產生（模板 ${esc(thTplName(r.tplUsed || 'A'))}）。發布時用下面這份，可以直接修改。</p>`}
         <label>第一則<textarea data-pid="${esc(r.id)}" data-f="post1" rows="8"${ro}>${esc(r.post1)}</textarea></label>
         <label>第二則<textarea data-pid="${esc(r.id)}" data-f="post2" rows="3"${ro}>${esc(r.post2)}</textarea></label>
         ${r.status !== 'posted' && pubCheck(r).length ? `<div class="th-warn pub-bad"><b>❌ 發文前檢查沒過（時間到不會發）</b><ul>${pubCheck(r).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : r.status !== 'posted' ? '<p class="ok sm">✅ 發文前檢查通過</p>' : ''}
         ${r.warn?.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${r.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted sm">還沒產生串文：時間到會自動產生；想先看內容可以按「先產生串文」。</p>'}
       ${r.err && r.status !== 'posted' ? `<p class="err">${esc(r.err)}</p>` : ''}
     </div>
-    <div class="btns">${ro ? '' : `<button type="button" class="pri" data-act="pubGenOne" data-id="${esc(r.id)}">${r.post1 ? '重新產生' : '先產生串文'}</button>`}<button type="button" class="ghost" data-act="closeDlg">關閉</button></div>`;
+    <div class="btns">${ro || r.manual ? '' : `<button type="button" class="pri" data-act="pubGenOne" data-id="${esc(r.id)}">${r.post1 ? '重新產生' : '先產生串文'}</button>`}<button type="button" class="ghost" data-act="closeDlg">關閉</button></div>`;
   if (!d.open) d.showModal();
   $$('img[data-img]', d).forEach(async (im) => { const u = await pubImgGet(im.dataset.img); if (u) im.src = u; else im.alt = '讀不到這張圖片'; });
 }
@@ -499,14 +511,14 @@ Object.assign(ACT, {
   async pubPing(b) {
     const h = pubHost(); if (!h) return;
     const t = Date.now(); store.set('pubHost', { ...h, ping: t }); markDirty();
-    b.disabled = true; pubPingMsg = '⏳ 測試中…（發文電腦約一分鐘內回應）'; pubDraw();
+    b.disabled = true; pubPingMsg = '⏳ 測試中…（發文電腦約一分鐘內回應）'; pubListRedraw();
     for (let k = 0; k < 16; k++) {
       await syncNow();
-      if ((pubHost()?.pong || 0) >= t) { pubPingMsg = `<span class="ok">✅ 連線正常（${Math.round((Date.now() - t) / 1000)} 秒回應）</span>`; pubDraw(); return; }
-      if (syncDirty && k === 0) { pubPingMsg = '<span class="err">❌ 這支裝置同步失敗，請檢查網路或存取碼</span>'; pubDraw(); return; }
+      if ((pubHost()?.pong || 0) >= t) { pubPingMsg = `<span class="ok">✅ 連線正常（${Math.round((Date.now() - t) / 1000)} 秒回應）</span>`; pubListRedraw(); return; }
+      if (syncDirty && k === 0) { pubPingMsg = '<span class="err">❌ 這支裝置同步失敗，請檢查網路或存取碼</span>'; pubListRedraw(); return; }
       await new Promise((ok) => setTimeout(ok, 10e3));
     }
-    pubPingMsg = '<span class="err">❌ 2 分半內沒有回應：發文電腦可能關機、Chrome 或 Tomatopick 網頁沒開</span>'; pubDraw();
+    pubPingMsg = '<span class="err">❌ 2 分半內沒有回應：發文電腦可能關機、Chrome 或 Tomatopick 網頁沒開</span>'; pubListRedraw();
   },
   pubClaim() {
     const h = pubHost(), mine = pubIsHost();
