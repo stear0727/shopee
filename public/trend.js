@@ -15,6 +15,8 @@ const trSaveSug = () => store.set('trSug', tr.sug);
 const trSel = () => tr.sug?.picks?.find((p) => p.id === tr.sug.sel) || null;
 
 // 第二則：把 {{LINK_n}} 換成推廣連結；AI 漏掉就補在最後（不加「本篇含分潤連結」）
+// 使用者要求：文案不出現資料來源、出處（AI 偶爾還是會寫，整行去掉）
+const trNoSrc = (t) => String(t ?? '').split('\n').filter((x) => !/資料來源|^\s*[（(]?\s*(來源|出處|參考資料)\s*[：:]/.test(x)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 function trPost2(i) {
   const picks = i.trend?.picks || [], used = new Set();
   let lines = thNoAff(String(i.thread?.post2 || '').replace(/\r/g, '')).split('\n').map((x) => x.trimEnd()).filter((x) => !/^本篇含.{0,6}分潤連結$/.test(x.trim()));
@@ -114,14 +116,14 @@ function trOutHtml() {
     <div class="acts"><button type="button" data-act="thCopyTags">複製全部 Hashtag</button></div>` : ''}
     ${t.facts?.length ? `<details class="th-facts"><summary>AI 從文章用到的事實與數字</summary><ul>${list(t.facts)}</ul></details>` : ''}
     ${g?.url ? `<p class="hint">文章來源：<a href="${esc(safeUrl(g.url) || '#')}" target="_blank" rel="noopener noreferrer">${esc(g.site || g.url)}</a></p>` : ''}
-    <p class="hint">發文順序：先發第一則（附上圖片），再到自己的貼文底下回覆第二則。這件商品會列進「點擊統計」的各商品成效。</p>
+    <p class="hint">發文順序：第一則只放文字；在同一個編輯頁按「新增到串文」加第二則（商品＋連結＋圖片），兩則一起發佈。這件商品會列進「點擊統計」的各商品成效。</p>
     ${thPubBlock(i, t, 'trend')}
     <div class="acts"><button type="button" data-act="trNew">做下一則</button></div>
   </div>`;
 }
 function trFill() {
   const i = trItem(); if (!i?.thread?.post1) return;
-  const a = $('#trPost1'); if (a) a.value = thNoAff(i.thread.post1);
+  const a = $('#trPost1'); if (a) a.value = trNoSrc(thNoAff(i.thread.post1));
   const b = $('#trPost2'); if (b) b.value = trPost2(i);
   if (thHas(i)) (i.thread.pics || []).forEach((q) => thDraw(q.k));
 }
@@ -248,7 +250,7 @@ Object.assign(ACT, {
       const now = new Date().toISOString(), name = trStr(a.title, 60) || trStr(String(v.post1).split('\n')[0], 40) || '趨勢貼文';
       const pick = { id: p.id, name: p.name, short: p.short, why: p.why, price: p.price, img: p.img, rocket: p.rocket, link };
       const i = { id: 'tr_' + uid(), manual: true, name, price: 0, category: '未分類', aff: '', shop: '', platform: 'threads', status: 'copy', queuedAt: now, createdAt: now, note: '' };
-      i.thread = { template: 'T', post1: lineify(trStr(v.post1, 1500)), post2: trStr(v.post2, 800), title: name, pics, facts: trArr(v.facts_used), tags: thTags(v.hashtags), warnings: [...trArr(v.warnings), ...warnings], at: now };
+      i.thread = { template: 'T', post1: trNoSrc(lineify(trStr(v.post1, 1500))), post2: trNoSrc(trStr(v.post2, 800)), title: name, pics, facts: trArr(v.facts_used), tags: thTags(v.hashtags), warnings: [...trArr(v.warnings), ...warnings], at: now };
       i.trend = { url: a.url, site: a.site, title: a.title, picks: [pick] };
       if (link) cpPromo(p);
       items.push(i); store.set('trLast', i.id); th.for = i.id; i.aiAt = now;

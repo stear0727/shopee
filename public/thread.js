@@ -341,8 +341,7 @@ function thOutHtml() {
 function thPubBlock(i, t, ctx) {
   const mob = thMobile(), ext = document.documentElement.dataset.tpThreadsExt === '1', tr = ctx === 'trend';
   const hasPic = thHas(i) && thPics(i).some((q) => q.use), h = typeof pubHost === 'function' ? pubHost() : null;
-  const flow = tr ? `<li>填第一則${hasPic ? '＋圖片' : ''}</li><li>新增到串文</li><li>填第二則</li><li>發佈</li>`
-    : `<li>填第一則</li><li>新增到串文</li><li>填第二則${hasPic ? '＋圖片' : ''}</li><li>發佈</li>`;
+  const flow = `<li>填第一則</li><li>新增到串文</li><li>填第二則${hasPic ? '＋圖片' : ''}</li><li>發佈</li>`;
   return `<div class="th-pub" data-pubctx="${ctx}">
       <div class="th-pub-head">
         <h3>🚀 自動發布到 Threads</h3>
@@ -373,15 +372,16 @@ function thPubBlock(i, t, ctx) {
       </div>`}
     </div>`;
 }
-// 這一頁要發的內容：兩則文字、要發的圖片（已畫上標註）、連結；趨勢貼文的圖片放第一則
+// 這一頁要發的內容：兩則文字、要發的圖片（已畫上標註）、連結；圖片都放第二則
 function thPubData() {
   const ctx = thCtx(), i = thItem(), tr = ctx === 'trend', V = $(`#v-${ctx}`);
-  const post1 = thDot(thNoAff(((tr ? $('#trPost1', V) : $('#thPost', V))?.value || i?.thread?.post1 || '').trim()));
-  const post2 = thDot(((tr ? $('#trPost2', V) : $('#thReply', V))?.value || '').trim());
+  const nos = tr ? trNoSrc : (x) => x;
+  const post1 = thDot(nos(thNoAff(((tr ? $('#trPost1', V) : $('#thPost', V))?.value || i?.thread?.post1 || '').trim())));
+  const post2 = thDot(nos(((tr ? $('#trPost2', V) : $('#thReply', V))?.value || '').trim()));
   const used = thHas(i) ? thPics(i).filter((q) => q.use) : [];
   const images = used.map((p) => { const cv = document.createElement('canvas'); thRender(cv, p.k, p); return cv.toDataURL('image/jpeg', 0.92); });
   const url = tr ? (i?.trend?.picks?.[0]?.link || '') : (i?.aff || '');
-  return { ctx, i, V, post1, post2, images, imgAt: tr ? 1 : 2, url, lost: !used.length && !!i?.thread?.pics?.length };
+  return { ctx, i, V, post1, post2, images, imgAt: 2, url, lost: !used.length && !!i?.thread?.pics?.length };
 }
 // 剪貼簿接力：一次只能放一樣東西（瀏覽器限制），所以依序放，切回分頁時自動換下一項
 function thClipImg(k) {
