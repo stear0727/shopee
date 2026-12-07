@@ -133,9 +133,10 @@ function cpRender(pg) {
 }
 
 /* ---------- 點擊統計（酷澎分潤報表） ---------- */
-const CP_RANGES = [['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['last', '上個月']];
+const CP_RANGES = [['today', '今天'], ['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['last', '上個月']];
 function cpRangeDates(k) {
   const now = new Date(Date.now() + 8 * 3600e3), y = now.getUTCFullYear(), m = now.getUTCMonth(), d = (t) => cpYmd(new Date(t - 8 * 3600e3));
+  if (k === 'today') return [cpYmd(new Date()), cpYmd(new Date())];
   if (k === 'month') return [d(Date.UTC(y, m, 1)), cpYmd(new Date())];
   if (k === 'last') return [d(Date.UTC(y, m - 1, 1)), d(Date.UTC(y, m, 0))];
   return [cpYmd(new Date(Date.now() - (Number(k) - 1) * 864e5)), cpYmd(new Date())];
@@ -165,29 +166,50 @@ function cpChart(r) {
       <span class="cp-v">${d.click || ''}</span><div class="cp-bar${d.order ? ' has' : ''}" data-h="${Math.round(d.click / max * 100)}"></div><span class="cp-d">${+d.k.slice(6)}</span></div>`).join('')}</div>
     <p class="hint">深色長條＝當天有訂單；滑鼠移到長條上可看當天訂單與分潤。</p></div>`;
 }
+// 點擊時間分布：酷澎報表只有日期、沒有時間，所以依星期統計（區間內每個星期幾的點擊合計與平均）
+function cpWeek(r) {
+  const wn = ['日', '一', '二', '三', '四', '五', '六'], sum = [0, 0, 0, 0, 0, 0, 0], cnt = [0, 0, 0, 0, 0, 0, 0], by = new Map((r.days || []).map((d) => [String(d.date), num(d.click)]));
+  for (let t = Date.UTC(+r.a.slice(0, 4), +r.a.slice(4, 6) - 1, +r.a.slice(6)), end = Date.UTC(+r.b.slice(0, 4), +r.b.slice(4, 6) - 1, +r.b.slice(6)); t <= end; t += 864e5) {
+    const w = new Date(t).getUTCDay(); cnt[w]++; sum[w] += by.get(new Date(t).toISOString().slice(0, 10).replace(/-/g, '')) || 0;
+  }
+  const all = sum.reduce((a, b) => a + b, 0); if (!all || cnt.filter(Boolean).length < 2) return '';
+  const avg = sum.map((v, k) => (cnt[k] ? v / cnt[k] : 0)), mx = Math.max(...avg), pk = avg.indexOf(mx), order = [1, 2, 3, 4, 5, 6, 0];
+  const wd = [1, 2, 3, 4, 5].reduce((t, k) => t + sum[k], 0), we = sum[0] + sum[6];
+  return `<div class="card cp-chart-wrap"><h2 class="ch-h">點擊時間分布 <span class="muted sm">依星期</span></h2>
+    <p class="ch-kpi sm muted">最多人點 <b>星期${wn[pk]}</b>（平均每天 ${fmt(mx, 1)} 次）· 平日 <b>${fmt(wd)}</b> 次 · 週末 <b>${fmt(we)}</b> 次</p>
+    <div class="cp-chart cp-week">${order.map((k) => `<div class="cp-col" title="星期${wn[k]}：合計 ${fmt(sum[k])} 次，${cnt[k]} 天，平均每天 ${fmt(avg[k], 1)} 次">
+      <span class="cp-v">${sum[k] || ''}</span><div class="cp-bar${k === pk ? ' has' : ''}" data-h="${mx ? Math.round(avg[k] / mx * 100) : 0}"></div><span class="cp-d">${wn[k]}</span></div>`).join('')}</div>
+    <p class="hint">長條高度＝平均每天點擊（區間內各星期天數不同）；數字＝合計。酷澎報表只提供日期、沒有點擊的時刻，所以無法分到小時。</p></div>`;
+}
 function cpRepHtml(r) {
   const days = r.days || [], sum = (k) => days.reduce((t, d) => t + num(d[k]), 0);
   const tiles = [['點擊', fmt(sum('click'))], ['訂單', fmt(sum('order'))], ['取消', fmt(sum('cancel'))], ['業績', `$${fmt(sum('gmv'))}`], ['實際佣金', `$${fmt(sum('commission'), 1)}`]];
   const view = store.get('cpRepView', 'table'), promo = store.get('cpPromo', {});
-  // 報表裡有訂單的商品＋推廣過但這段期間沒訂單的商品（顯示 0）
-  const seen = new Set((r.prods || []).map((p) => String(p.id)));
-  const prods = [...(r.prods || []).map((p) => ({ ...p, img: promo[p.id]?.img || '', price: promo[p.id]?.price, name: p.name || promo[p.id]?.name || '' })),
-    ...Object.values(promo).filter((x) => !seen.has(String(x.id))).sort((x, y) => String(y.at).localeCompare(String(x.at))).map((x) => ({ id: x.id, name: x.name, img: x.img, price: x.price, orders: 0, qty: 0, gmv: 0, comm: 0, rate: 0, none: true }))];
+  // 只列這段期間有點擊或訂單的商品（跟著日期篩選）；舊報表沒有商品點擊資料時，沿用推廣過的商品顯示 0
+  const pclk = r.pclk || {}, seen = new Set((r.prods || []).map((p) => String(p.id)));
+  const nm = (id) => promo[id] || cpFind('cpsearch', id) || cpFind('cpbest', id) || cpFind('cpgold', id) || cpFind('cpevent', id) || {};
+  const prods = [...(r.prods || []).map((p) => ({ ...p, clicks: pclk[p.id] || 0, img: promo[p.id]?.img || '', price: promo[p.id]?.price, name: p.name || promo[p.id]?.name || '' })),
+    ...(r.pclk ? Object.keys(pclk).filter((id) => !seen.has(id)).map((id) => { const x = nm(id); return { id, name: x.name || '', img: x.img || '', price: x.price, clicks: pclk[id], orders: 0, qty: 0, gmv: 0, comm: 0, rate: 0, none: true }; })
+      : Object.values(promo).filter((x) => !seen.has(String(x.id))).map((x) => ({ id: x.id, name: x.name, img: x.img, price: x.price, clicks: 0, orders: 0, qty: 0, gmv: 0, comm: 0, rate: 0, none: true })))]
+    .sort((p, q) => q.comm - p.comm || q.orders - p.orders || q.clicks - p.clicks);
+  const idle = r.pclk ? Object.keys(promo).filter((id) => !seen.has(id) && !pclk[id]).length : 0;
   const rateTxt = (p) => p.fixed ? `固定 $${fmt(p.fixed, 1)}` : `${fmt(p.rate, 1)}%`;
   const kv = (pairs) => `<dl class="cp-kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
   const prodCards = () => `<div class="cards">${prods.map((p) => `<div class="pc cp-sc${p.none ? ' cp-none' : ''}">
     <div class="cp-sc-top">${p.img ? `<img class="cp-sc-img" src="${esc(p.img)}" alt="" loading="lazy">` : ''}<div class="cp-sc-t"><h3>${esc(p.name || `商品 ${p.id}`)}</h3>${p.price ? `<span class="muted sm">售價 $${fmt(p.price)}</span>` : ''}</div><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(p.comm, 1)}</b></span></div>
-    ${p.none ? '<p class="muted sm cp-sc-no">這段期間沒有訂單</p>' : kv([['訂單', fmt(p.orders)], ['件數', fmt(p.qty)], ['業績', `$${fmt(p.gmv)}`], ['分潤率', rateTxt(p)]])}
+    ${p.none ? `<p class="muted sm cp-sc-no">${r.pclk ? `點擊 ${fmt(p.clicks)}・` : ''}這段期間沒有訂單</p>` : kv([...(r.pclk ? [['點擊', fmt(p.clicks)]] : []), ['訂單', fmt(p.orders)], ['件數', fmt(p.qty)], ['業績', `$${fmt(p.gmv)}`], ['分潤率', rateTxt(p)]])}
     <div class="acts"><button type="button" data-act="cpThread" data-p="promo" data-id="${esc(p.id)}">做串文</button><button type="button" data-act="cpReply" data-k="p" data-id="${esc(p.id)}">寫貼文＋回覆</button><button type="button" data-act="cpCopy" data-p="promo" data-id="${esc(p.id)}">複製推廣連結</button><a class="btn-link" href="https://www.tw.coupang.com/products/${esc(p.id)}" target="_blank" rel="noopener noreferrer">商品頁</a></div></div>`).join('')}</div>`;
   const dayCards = () => `<div class="cards">${days.slice().reverse().map((d) => `<div class="pc cp-sc"><div class="pc-row"><h3>${esc(cpDash(String(d.date)))}</h3><span class="cp-sc-c"><small>實際佣金</small><b class="cp-sc-big">$${fmt(num(d.commission), 1)}</b></span></div>${kv([['曝光', fmt(num(d.impression))], ['點擊', fmt(num(d.click))], ['訂單', fmt(num(d.order))], ['取消', fmt(num(d.cancel))], ['業績', `$${fmt(num(d.gmv))}`]])}</div>`).join('')}</div>`;
   const viewTabs = `<div class="tabs cp-view" role="tablist" aria-label="顯示方式">${[['table', '表格'], ['card', '卡片']].map(([k, l]) => `<button type="button" role="tab" data-act="cpRepView" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>`;
   return `<p class="hint">${esc(cpDash(r.a))}～${esc(cpDash(r.b))}｜更新於 ${esc(fmtDT(r.at))}</p>
     <div class="cp-tiles">${tiles.map(([k, v]) => `<div class="card cp-tile"><span class="muted sm">${k}</span><b>${v}</b></div>`).join('')}</div>
     ${cpChart(r)}
+    ${cpWeek(r)}
     <div class="cp-h2"><h2>各商品成效</h2>${viewTabs}</div>
-    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th><th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th><th>貼文</th></tr></thead><tbody>
-      ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td><td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>${fmt(p.comm, 1)}</b></td><td class="cp-tacts"><button type="button" data-act="cpThread" data-p="promo" data-id="${esc(p.id)}">做串文</button><button type="button" data-act="cpReply" data-k="p" data-id="${esc(p.id)}">寫貼文＋回覆</button></td></tr>`).join('')}
-    </tbody></table></div>` : '<p class="empty">這段期間沒有訂單，也還沒有推廣過的酷澎商品（在酷澎各頁按「複製推廣連結」或「做串文」後，商品會列在這裡）。</p>'}
+    ${prods.length && view === 'card' ? prodCards() : prods.length ? `<div class="tw"><table><thead><tr><th>商品</th>${r.pclk ? '<th>點擊</th>' : ''}<th>訂單</th><th>件數</th><th>業績</th><th>分潤率</th><th>實際佣金</th><th>貼文</th></tr></thead><tbody>
+      ${prods.map((p) => `<tr${p.none ? ' class="cp-none"' : ''}><td>${esc(p.name || `商品 ${p.id}`)}</td>${r.pclk ? `<td>${fmt(p.clicks)}</td>` : ''}<td>${fmt(p.orders)}</td><td>${fmt(p.qty)}</td><td>$${fmt(p.gmv)}</td><td>${p.none ? '—' : rateTxt(p)}</td><td><b>${fmt(p.comm, 1)}</b></td><td class="cp-tacts"><button type="button" data-act="cpThread" data-p="promo" data-id="${esc(p.id)}">做串文</button><button type="button" data-act="cpReply" data-k="p" data-id="${esc(p.id)}">寫貼文＋回覆</button></td></tr>`).join('')}
+    </tbody></table></div>` : `<p class="empty">${r.pclk ? '這段期間沒有商品點擊或訂單。' : '這段期間沒有訂單，也還沒有推廣過的酷澎商品（在酷澎各頁按「複製推廣連結」或「做串文」後，商品會列在這裡）。'}</p>`}
+    ${idle ? `<p class="hint">另有 ${idle} 件推廣過的商品這段期間沒有點擊與訂單。</p>` : ''}
     ${cpEvRepHtml(r, view, kv)}
     <h2>每日明細</h2>
     ${days.length && view === 'card' ? dayCards() : days.length ? `<div class="tw"><table><thead><tr><th>日期</th><th>曝光</th><th>點擊</th><th>訂單</th><th>取消</th><th>業績</th><th>實際佣金</th></tr></thead><tbody>
@@ -371,8 +393,10 @@ Object.assign(ACT, {
         for (const d of days) d.click = cm.get(String(d.date)) || 0;
         for (const [dt, n] of cm) if (!days.some((d) => String(d.date) === dt)) days.push({ date: dt, click: n, impression: 0, order: 0, cancel: 0, gmv: 0, commission: 0 });
       }
+      // 商品點擊：點擊報表 addtag 400＝商品頁，ctag＝商品 ID
+      const pclk = {}; if (clickOk) for (const k of clicks) if (String(k.addtag) === '400' && /^\d+$/.test(String(k.ctag || ''))) pclk[k.ctag] = (pclk[k.ctag] || 0) + num(k.click);
       const evs = [...em.values()].sort((p, q) => q.comm - p.comm || q.clicks - p.clicks);
-      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: days.sort((p, q) => String(p.date).localeCompare(String(q.date))), prods, evs };
+      cp.res.rep = { rk: rk || 'custom', a, b: z, at: c.at, days: days.sort((p, q) => String(p.date).localeCompare(String(q.date))), prods, evs, pclk: clickOk ? pclk : null };
       cpSave();
       cpApplyRep(prods);   // 之前加入清單的酷澎商品仍會更新實際成效
       cpRenderSafe('cprep', b?.quiet);

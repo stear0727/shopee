@@ -726,3 +726,6 @@ input[aria-invalid="true"]{border-color:#c0392b;outline-color:#c0392b}
 .th-hand button{white-space:nowrap}
 .pub-hostline a{font-weight:600}
 #setHost .pub-host{margin-top:4px}
+.cp-week{height:150px}
+.cp-week .cp-col{flex:1 1 0}
+.cp-week .cp-d{visibility:visible!important}
