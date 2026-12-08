@@ -133,10 +133,11 @@ function cpRender(pg) {
 }
 
 /* ---------- 點擊統計（酷澎分潤報表） ---------- */
-const CP_RANGES = [['today', '今天'], ['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['last', '上個月']];
+const CP_RANGES = [['yday', '昨天'], ['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['last', '上個月']];
 function cpRangeDates(k) {
   const now = new Date(Date.now() + 8 * 3600e3), y = now.getUTCFullYear(), m = now.getUTCMonth(), d = (t) => cpYmd(new Date(t - 8 * 3600e3));
-  if (k === 'today') return [cpYmd(new Date()), cpYmd(new Date())];
+  if (k === 'yday') { const y = cpYmd(new Date(Date.now() - 864e5)); return [y, y]; }
+  if (!['7', '30', 'month', 'last'].includes(String(k))) k = '30';   // 舊版存的範圍（例如「今天」）改用近 30 天
   if (k === 'month') return [d(Date.UTC(y, m, 1)), cpYmd(new Date())];
   if (k === 'last') return [d(Date.UTC(y, m - 1, 1)), d(Date.UTC(y, m, 0))];
   return [cpYmd(new Date(Date.now() - (Number(k) - 1) * 864e5)), cpYmd(new Date())];
@@ -351,6 +352,7 @@ Object.assign(ACT, {
   cpRange(b) { const [a, z] = cpRangeDates(b.dataset.r); $('#cpRepA').value = cpDash(a); $('#cpRepB').value = cpDash(z); return ACT.cpRep(null, null, b.dataset.r); },
   async cpRep(b, _e, rk) {
     let a = ($('#cpRepA')?.value || '').replace(/-/g, ''), z = ($('#cpRepB')?.value || '').replace(/-/g, '');
+    if (rk && !CP_RANGES.some(([k]) => k === rk)) rk = '30';   // 舊版存的範圍（例如「今天」）
     if (rk) [a, z] = cpRangeDates(rk);
     if (b?.a) [a, z] = [b.a, b.z];
     const out = $('#cprepOut');
