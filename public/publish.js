@@ -158,7 +158,7 @@ async function pubGen(r, btn) {
   if (!o) o = await once();   // 格式不完整或逾時：再試一次
   const marks = await marksP;
   if (!o) throw new Error('AI 回傳的格式不完整，請稍後再試');
-  const tp = ['A', 'C', 'D', 'E', 'F'].includes(tpl) ? tpl : (['A', 'C', 'D', 'E', 'F'].includes(o.template) ? o.template : 'A');
+  const tp = TH_CODES.includes(tpl) ? tpl : (TH_CODES.includes(o.template) ? o.template : 'A');
   const s = (v, n) => String(v ?? '').trim().slice(0, n);
   const post2raw = thInline(tp) ? thReplyFor(tp, s(o.kw, 20).replace(/[「」"]/g, '')) : thClean(s(o.p2, 800));
   r.tplUsed = tp;
@@ -273,7 +273,8 @@ ${p2}`, bad = [];
   if (alien) bad.push(`有怪字「${alien[0]}」（日文、韓文或其他語言的字）`);
   const simp = both.match(/[们这个说为发买卖价东边时会来对么没还进关开现实点优质产图样让给觉试员单数号]/);
   if (simp) bad.push(`有簡體字「${simp[0]}」`);
-  const rep = both.match(/([\p{Script=Han}A-Za-z])\1{3,}/u);
+  // 語助詞連打（啊啊啊啊、哈哈哈哈）是模板 G 這類的語氣，不算怪字
+  const rep = [...both.matchAll(/([\p{Script=Han}A-Za-z])\1{3,}/gu)].find((m) => !/[啊阿哈呵嗚喔哇欸耶唷呀嘿吼噢哦]/.test(m[1]));
   if (rep) bad.push(`同一個字連打太多次「${rep[0]}」`);
   return bad;
 }

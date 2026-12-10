@@ -1,6 +1,6 @@
 'use strict';
 /* ========== 串文發布：分潤連結＋圖片 → 第一則貼文、要發的圖片（可多張、加重點文字）、橋接頁連結、第二則串文 ==========
- * 串文模板：A 活動／優惠券預告、C 收藏清單（AI 自動挑或手動指定），D 結帳頁省錢、E 評價整理、F 踩雷提醒（手動指定），由 /api/ai 的 thread_post 產生；
+ * 串文模板：A 活動／優惠券預告、B 單品真心推薦、C 收藏清單、D 結帳頁省錢、E 評價整理、F 踩雷提醒、G 品牌大促快報、H 品牌活動日預告（AI 參考全部模板自動挑，或手動指定），由 /api/ai 的 thread_post 產生；
  * AI 在第二則留 {{BRIDGE_URL}}，這裡換成連結；貼文與回覆都不放「分潤連結」之類的揭露文字（使用者要求）。
  * 每張要發的圖片由 AI 給重點標註文字與位置，這裡畫上去；文字可改、可拖曳移動、可新增刪除。
  * 第二則直接放分潤連結（不再建立橋接頁）。用到 app.js 的共用函式（$、esc、ai、items、save 等）。
@@ -48,10 +48,14 @@ const thMeta = (t, on) => (on ? String(t).split('\n').filter((x) => !/補充說�
 const thNoAff = (t) => String(t ?? '').split('\n').filter((x) => !/^\s*(本篇|本文|此篇)?含.{0,8}分潤連結\s*$/.test(x))
   .map((x) => x.replace(/[（(]\s*(含)?分潤(連結)?\s*[)）]/g, '').replace(/#?(含)?分潤連結/g, '').replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 // 串文模板：A／C 由 AI 挑或手動指定；D／E／F 依使用者提供的範例（第一則留言由系統固定產生）
-const TH_TPL = { '': ['自動', 'AI 依圖片在 A、C 之間挑'], A: ['A 活動／優惠券預告', '活動頁、優惠券截圖'], C: ['C 收藏清單', '含多間店或多個商品的截圖'],
+const TH_TPL = { '': ['自動', 'AI 參考全部模板，依圖片與補充說明挑最合適的'], A: ['A 活動／優惠券預告', '活動頁、優惠券截圖'],
+  B: ['B 單品真心推薦', '商品頁或買家評價截圖；補充說明寫下自己的使用心得'], C: ['C 收藏清單', '含多間店或多個商品的截圖'],
   D: ['D 結帳頁省錢', '圖1 結帳頁截圖（紅框圈實付金額，個資先遮）・圖2 商品頁評分與評價數・圖3 買家評價 2 則（遮名字）'],
   E: ['E 評價整理', '圖1 商品頁評分與評價數・圖2 好評 2 則截圖・圖3 負評 1 則截圖'],
-  F: ['F 踩雷提醒', '圖1 1 星評價截圖拼圖（遮名字、不露出賣場名）・圖2 推薦的同類商品評價截圖'] };
+  F: ['F 踩雷提醒', '圖1 1 星評價截圖拼圖（遮名字、不露出賣場名）・圖2 推薦的同類商品評價截圖'],
+  G: ['G 品牌大促快報', '品牌活動首頁、亮點商品與價格截圖（正在進行的全館折扣）'],
+  H: ['H 品牌活動日預告', '品牌活動頁（有活動日期）、折扣商品、可搭的券截圖'] };
+const TH_CODES = Object.keys(TH_TPL).filter(Boolean);
 const thTplName = (t) => (TH_TPL[t] || TH_TPL.A)[0];
 const thInline = (t) => t === 'D' || t === 'E' || t === 'F';
 // 每行去掉頭尾空白，連續空行縮成一行
@@ -530,7 +534,7 @@ Object.assign(ACT, {
       // 取出兩則貼文：容許備用模型把文字直接放在 post1／post2、或用其他常見欄位名稱
       const norm = (v) => { if (!v || typeof v !== 'object') return null; const t = (x) => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : typeof x?.content === 'string' ? x.content : '');
         const p1 = t(v.post1) || t(v.post_1) || t(v.first) || t(Array.isArray(v.posts) ? v.posts[0] : ''), p2 = t(v.post2) || t(v.post_2) || t(v.second) || t(Array.isArray(v.posts) ? v.posts[1] : '');
-        return p1.trim() && (p2.trim() || thInline(tpl)) ? { ...v, post1: { text: p1 }, post2: { text: p2 } } : null; };
+        return p1.trim() && (p2.trim() || thInline(tpl || v.template)) ? { ...v, post1: { text: p1 }, post2: { text: p2 } } : null; };
       // 格式不對或逾時（504）就自動再產生一次（AI 忙碌時會改用較弱的備用模型，偶爾格式不完整）
       const post = async (retry = true) => {
         try { const r = await ai('thread_post', { note, mall: mallOf(url), images, tpl }, b), v = norm(r.json || looseJSON(r.text)); if (v) return v; if (!retry) return null; }
@@ -552,7 +556,7 @@ Object.assign(ACT, {
     const now = new Date().toISOString();
     let i = items.find((x) => x.aff === url && !isShop(x));
     if (!i) { i = { id: 'man_' + uid(), manual: true, name, price: 0, category: '未分類', aff: url, shop: '', platform: 'threads', status: 'todo', queuedAt: now, createdAt: now, note: '' }; items.push(i); }
-    const tp = tpl || (o.template === 'C' ? 'C' : 'A');
+    const tp = tpl || (TH_CODES.includes(o.template) ? o.template : 'A');
     const shots = thInline(tp) ? (Array.isArray(o.shots) ? o.shots : []).slice(0, 6).map((x) => ({ want: str(x?.want, 60), index: Number.isInteger(x?.index) && x.index >= 0 && x.index < th.imgs.length ? x.index : null })).filter((x) => x.want) : [];
     i.thread = { template: tp, topic: thInline(tp) ? str(o.topic, 12).replace(/^#/, '') : '', shots, post1: thMeta(thClean(str(o.post1.text, 1500)), !th.imgs.length), post2: thInline(tp) ? thReplyFor(tp, str(o.kw, 20).replace(/[「」"]/g, '')) : thClean(str(o.post2.text, 800)), title, subtitle, cover: ck, pics, facts: arr(o.facts_used), tags: thTags(o.hashtags), warnings: arr(o.warnings), at: now };
     thPrep(pics);

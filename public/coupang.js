@@ -309,7 +309,7 @@ Object.assign(ACT, {
     const it = items.filter((i) => i.thread?.post1 && links.includes(i.aff)).sort((a, c) => String(c.thread.at || c.createdAt).localeCompare(String(a.thread.at || a.createdAt)))[0];
     const d = $('#dlg'); d._reply = { k, id, name, period };
     // 模板預設用之前那篇貼文的模板（串文發布做的），沒有就用上次選的
-    const ot = it?.thread?.template, tp = ['A', 'C', 'D', 'E', 'F'].includes(ot) ? ot : store.get('cpRpTpl', store.get('thTpl', ''));
+    const ot = it?.thread?.template, tp = TH_CODES.includes(ot) ? ot : store.get('cpRpTpl', store.get('thTpl', ''));
     d.innerHTML = `<div class="dlg-head"><h2>寫貼文＋回覆</h2><button type="button" data-act="closeDlg" aria-label="關閉">✕</button></div>
       <p class="hint">${esc(name)}｜產生一則新貼文，和這則貼文的回覆；回覆裡請自己引用 Threads 上之前發過的貼文（之前那篇有連結），兩則都不放分潤連結。</p>
       <label>之前發過的貼文（${it ? '網站產生過的，可修改' : '找不到網站產生過的貼文，可貼上 Threads 上的原文，讓新貼文換個角度'}）<textarea id="cpRpPost" rows="5" maxlength="1500"></textarea></label>
@@ -333,7 +333,7 @@ Object.assign(ACT, {
       const j = await ai('thread_reply', q, b).catch((e) => { if (e.status !== 504) throw e; out.innerHTML = '<p class="loading">AI 回應較慢，自動重新產生中…</p>'; return ai('thread_reply', q, b); });
       const v = j.json || looseJSON(j.text), clean = (x) => thNoAff(thClean(String(x ?? ''))).replace(/https?:\/\/\S+/g, '').trim();
       // 沒有截圖：模板 D 的時效括號不寫「截圖」
-      const post = clean(v?.post).replace(/[（(]\s*\d{1,2}\/\d{1,2}\s*截圖[，,、]\s*/g, '（'), reply = clean(v?.reply), tu = ['A', 'C', 'D', 'E', 'F'].includes(tpl) ? tpl : (['A', 'C', 'D', 'E', 'F'].includes(v?.template) ? v.template : 'A');
+      const post = clean(v?.post).replace(/[（(]\s*\d{1,2}\/\d{1,2}\s*截圖[，,、]\s*/g, '（'), reply = clean(v?.reply), tu = TH_CODES.includes(tpl) ? tpl : (TH_CODES.includes(v?.template) ? v.template : 'A');
       const warn = (Array.isArray(v?.warnings) ? v.warnings : []).map((x) => String(x ?? '').trim().slice(0, 200)).filter(Boolean).slice(0, 8);
       if (!post || !reply) throw new Error('AI 回傳的格式不完整，請再按一次「產生貼文＋回覆」');
       out.innerHTML = `${warn.length ? `<div class="th-warn"><b>⚠️ 發文前請確認</b><ul>${warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}<div class="cp-rp"><h3>① 新貼文 <span class="th-tpl">模板 ${esc(thTplName(tu))}</span></h3><textarea id="cpRp0" rows="7"></textarea><div class="acts"><button type="button" data-act="cpRpCopy" data-n="0">複製貼文</button></div></div>
