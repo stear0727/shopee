@@ -29,8 +29,8 @@
   <section class="guide" aria-labelledby="guideTitle">
     <div class="guide-intro">
       <div class="tomato" id="tomato" aria-hidden="true"><span class="leaf"></span></div>
-      <h1 id="guideTitle">不知道買什麼？<br><span class="nw">玩 20 秒，</span><span class="nw">幫你挑。</span></h1>
-      <p>回答幾個生活小問題，從酷澎正在熱賣的商品裡挑出最適合你的三件。</p>
+      <h1 id="guideTitle"><span class="nw">今天的你，</span><span class="nw">是哪一種番茄？</span></h1>
+      <p>選幾個答案、滑幾張卡，玩玩小遊戲。</p>
     </div>
     <div class="guide-stage" id="stage" aria-live="polite"></div>
   </section>
@@ -93,8 +93,21 @@
 
 <dialog class="game-dlg" id="gameDlg" aria-labelledby="gameDlgTitle">
   <div class="gd-in">
-    <div class="drawer-top"><h2 id="gameDlgTitle">不知道買什麼？玩 20 秒，幫你挑</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+    <div class="drawer-top"><h2 id="gameDlgTitle">今天的你，是哪一種番茄？</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
     <div id="gameSlot"></div>
+  </div>
+</dialog>
+
+<dialog class="share-dlg" id="shareDlg" aria-labelledby="shareTitle">
+  <div class="gd-in">
+    <div class="drawer-top"><h2 id="shareTitle">分享我的番茄人格</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+    <div id="shareImgBox"></div>
+    <p class="share-text" id="shareText"></p>
+    <div class="share-act">
+      <a class="btn go" id="shareDl" download="tomatopick-番茄人格.png">下載圖片</a>
+      <button class="btn ghost" type="button" id="shareCopy">複製文字和連結</button>
+    </div>
+    <p class="share-hint">下載圖片後貼到 IG、Threads 或 LINE，再貼上分享文字，朋友點連結就能玩。</p>
   </div>
 </dialog>
 

@@ -89,6 +89,12 @@ main { padding: 0 var(--pad); }
 .ab.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ab-opt { min-height: 150px; font-size: 19px; font-weight: 900; }
 
+.nick-row { display: flex; gap: 10px; }
+.nick-row input { flex: 1; min-width: 0; padding: 12px 16px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; font: inherit; font-size: 18px; color: var(--ink); }
+.nick-row .btn { flex: none; }
+.nick-err { min-height: 1.4em; margin: 8px 0 0; font-size: 14px; font-weight: 700; color: var(--tomato-deep); }
+.nick-hint { margin: 0; font-size: 13px; color: var(--ink-soft); }
+
 /* 生活卡片左右滑 */
 .q.sw { overflow: hidden; }
 .deck { position: relative; height: 230px; margin: 8px auto 0; max-width: 340px; }
@@ -276,6 +282,17 @@ h4.p-sub { font-weight: 700; }
 .gd-in .drawer-top { margin-bottom: 12px; }
 .gd-in .drawer-top h2 { color: #fff; font-size: 20px; line-height: 1.35; }
 .gd-in .guide-stage { min-height: 0; }
+
+/* 分享番茄人格 */
+.share-dlg { width: min(440px, 94vw); max-height: 94vh; padding: 0; border: 3px solid var(--ink); border-radius: 24px; background: var(--paper); color: var(--ink); }
+.share-dlg::backdrop { background: rgba(46, 30, 26, .55); }
+.share-dlg[open] { animation: pop-in .32s cubic-bezier(.3, 1.4, .5, 1); }
+.share-dlg .drawer-top h2 { font-size: 20px; color: var(--ink); }
+.share-act .btn { padding-inline: 10px; white-space: nowrap; }
+.share-img { display: block; width: 100%; height: auto; margin-top: 12px; border: 2px solid var(--ink); border-radius: 14px; }
+.share-text { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #fff6dc; font-size: 14px; word-break: break-all; }
+.share-act { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.share-hint { margin: 10px 0 0; font-size: 13px; color: var(--ink-soft); }
 
 /* 切換分類時商品牆的轉場（支援 View Transitions 的瀏覽器） */
 ::view-transition-old(grid) { animation: vt-out .18s ease-in both; }

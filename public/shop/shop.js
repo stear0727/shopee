@@ -330,16 +330,41 @@ const focusStage = () => $('#stage h3')?.focus({ preventScroll: true });
 // 先在背景載入所有分類，玩完就能馬上推薦
 const warm = () => loadMany(CATS.slice(1).map((c) => c[0])).catch(() => {});
 
+// 暱稱：玩之前先輸入（存在這台裝置，下次不用再打），結果和分享圖都會用到
+const NICK_KEY = 'tp_shop_nick';
+const cleanNick = (v) => String(v ?? '').normalize('NFC').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+let nick = ''; try { nick = cleanNick(localStorage.getItem(NICK_KEY)); } catch {}
+let nickNext = '';   // 輸入完暱稱後要開始的玩法（空＝回到選玩法）
+function askName(next = '', dir = 1) {
+  nickNext = next; game.mode = ''; game.step = 0; game.a = []; tomato();
+  return stageSwap(`<form class="q nick" id="nickForm" novalidate><h3 tabindex="-1"><label for="nickIn">先告訴番茄，你叫什麼？</label></h3>
+    <div class="nick-row"><input id="nickIn" name="nick" type="text" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="輸入暱稱" value="${esc(nick)}" aria-describedby="nickErr">
+      <button class="btn" type="submit">開始玩</button></div>
+    <p class="nick-err" id="nickErr" aria-live="polite"></p>
+    <p class="nick-hint">最多 12 個字。暱稱只存在這台裝置，會出現在你的結果和分享圖上。</p>
+    <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></form>`, dir)
+    .then(() => $('#nickIn')?.focus({ preventScroll: true }));
+}
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'nickForm') return;
+  e.preventDefault();
+  const v = cleanNick($('#nickIn').value);
+  if (!v) { $('#nickErr').textContent = '請先輸入暱稱，再開始玩。'; $('#nickIn').focus(); return; }
+  nick = v; try { localStorage.setItem(NICK_KEY, v); } catch {}
+  if (nickNext) start(nickNext); else chooser(1).then(focusStage);
+});
 function chooser(dir = 0) {
+  if (!nick) return askName('', dir);
   game.mode = ''; game.step = 0; game.a = []; tomato();
-  return stageSwap(`<div class="q"><h3 tabindex="-1">選一個玩法</h3>
+  return stageSwap(`<div class="q"><h3 tabindex="-1">嗨，${esc(nick)}！選一個玩法</h3>
     <div class="modes">
       <button class="mode" type="button" data-mode="quiz"><i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
       <button class="mode" type="button" data-mode="swipe"><i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
     </div>
-    <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
+    <div class="q-foot"><button class="link" type="button" data-rename>改暱稱</button><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
 async function start(mode) {
+  if (!nick) { await askName(mode); return; }
   game.mode = mode; game.step = 0; game.a = []; warm();
   if (mode === 'quiz') await askQuiz(1); else await askSwipe(true);
   focusStage();
@@ -451,8 +476,8 @@ async function result() {
   }
   const top = pickThree(items, r), medals = ['最適合你', '第二推薦', '第三推薦'];
   const head = r.persona
-    ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><h4 class="p-sub">這三件很適合你</h4>`
-    : r.keys.length ? `<h3 tabindex="-1">你的生活關鍵字：${r.keys.map(esc).join('、')}</h3><p class="p-sub">依照這些情境，挑了這三件</p>`
+    ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">${esc(nick)}，今天的你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><h4 class="p-sub">這三件很適合你</h4>`
+    : r.keys.length ? `<h3 tabindex="-1">${esc(nick)}的生活關鍵字：${r.keys.map(esc).join('、')}</h3><p class="p-sub">依照這些情境，挑了這三件</p>`
       : '<h3 tabindex="-1">每張都不太像你？</h3><p class="p-sub">那先看看今天的特價，挑了這三件</p>';
   await stageSwap(`<div class="q result">${head}
     <ul class="picks">${top.map((c, k) => `<li class="pick"><span class="medal">${medals[k]}</span>${cheapHtml('corner')}<img src="${esc(c.x.img)}" alt="" loading="lazy">
@@ -472,6 +497,7 @@ function openGameDlg() {
   const d = $('#gameDlg'); if (d.open) return;
   $('#gameSlot').append($('#stage'));
   d.showModal();
+  $('#nickIn')?.focus();   // 要輸入暱稱時直接把游標放在輸入框
   try { localStorage.setItem(GAME_SEEN, '1'); } catch {}
 }
 $('#gameDlg').addEventListener('close', () => $('.guide').append($('#stage')));
@@ -485,14 +511,73 @@ function seeAll() {
   view.sort = r.speed === 'cheap' ? 'asc' : 'rank'; $('#sort').value = view.sort;
   renderGrid(true);
 }
+// 分享番茄人格：產生 1080×1350 分享圖（印上測驗網址）；手機用系統分享（圖片＋含連結的文字），其他情況跳出預覽可下載
+const FONT = '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
+function wrapText(x, text, maxW) {
+  const lines = []; let cur = '';
+  for (const ch of String(text)) { if (x.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; } else cur += ch; }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function rrect(x, l, t, w, h, r) { x.beginPath(); x.roundRect(l, t, w, h, r); }
+const loadImg = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+async function personaImage(p, url) {
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), ink = '#2e1e1a';
+  // 背景：番茄紅＋格線
+  x.fillStyle = '#d93a26'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(255,255,255,.08)'; x.lineWidth = 2;
+  for (let i = 0; i <= W; i += 60) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, H); x.stroke(); }
+  for (let i = 0; i <= H; i += 60) { x.beginPath(); x.moveTo(0, i); x.lineTo(W, i); x.stroke(); }
+  // 頂部：品牌
+  const logo = await loadImg('/logo-mark.png');
+  if (logo) { x.save(); x.beginPath(); x.arc(110, 100, 40, 0, Math.PI * 2); x.clip(); x.drawImage(logo, 70, 60, 80, 80); x.restore(); }
+  x.fillStyle = '#fff'; x.font = `900 40px ${FONT}`; x.textBaseline = 'middle'; x.fillText('Tomatopick 番茄人格測驗', logo ? 170 : 70, 102);
+  // 卡片（加一層深色位移陰影）
+  x.fillStyle = '#9e2415'; rrect(x, 86, 196, 924, 960, 48); x.fill();
+  x.fillStyle = '#fffdf8'; rrect(x, 70, 180, 924, 960, 48); x.fill();
+  x.strokeStyle = ink; x.lineWidth = 8; x.stroke();
+  x.textAlign = 'center';
+  x.fillStyle = ink; x.font = `700 44px ${FONT}`; x.fillText(nick ? `今天的「${nick}」是` : '今天的我是', 532, 285);
+  // 圖示圓
+  x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(532, 470, 130, 0, Math.PI * 2); x.fill(); x.lineWidth = 8; x.stroke();
+  x.font = `150px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", ${FONT}`; x.fillText(p.ic, 532, 480);
+  // 人格名稱與描述
+  x.fillStyle = '#9e2415'; x.font = `900 92px ${FONT}`;
+  const nameLines = wrapText(x, p.n, 820); let y = 700 - (nameLines.length - 1) * 50;
+  for (const l of nameLines) { x.fillText(l, 532, y); y += 104; }
+  x.fillStyle = ink; x.font = `500 42px ${FONT}`;
+  y += 20; for (const l of wrapText(x, p.d, 780)) { x.fillText(l, 532, y); y += 64; }
+  // 底部：邀請＋網址
+  x.fillStyle = '#ffc93c'; rrect(x, 150, 1000, 764, 96, 48); x.fill(); x.lineWidth = 6; x.stroke();
+  x.fillStyle = ink; x.font = `900 46px ${FONT}`; x.fillText('你是哪一種番茄？來玩玩看', 532, 1049);
+  x.fillStyle = '#fff'; x.font = `700 38px ${FONT}`; x.fillText(url.replace(/^https?:\/\//, ''), 540, 1235);
+  x.font = `500 30px ${FONT}`; x.fillText('打開網址，20 秒測出你的番茄人格', 540, 1290);
+  return new Promise((ok) => c.toBlob(ok, 'image/png'));
+}
+let shareUrl = '';
 async function share(btn) {
   const p = lastResult?.persona; if (!p) return;
-  const url = `${location.origin}/shop/?play=quiz`, text = `我是「${p.n}」${p.ic}！你是哪種番茄？`;
+  const url = `${location.origin}/shop/?play=quiz`, text = `${nick ? `我（${nick}）` : '我'}今天是「${p.n}」${p.ic}！你是哪一種番茄？來玩玩看 👉 ${url}`;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '產生分享圖中…';
   try {
-    if (navigator.share) { await navigator.share({ title: 'Tomatopick 番茄人格測驗', text, url }); return; }
-    await navigator.clipboard.writeText(`${text} ${url}`);
-    btn.textContent = '已複製，貼給朋友吧';
-  } catch {}
+    const blob = await personaImage(p, url);
+    if (!blob) throw new Error();
+    const file = new File([blob], 'tomatopick-番茄人格.png', { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Tomatopick 番茄人格測驗', text }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }   // 客人自己取消就不再跳預覽
+    }
+    if (shareUrl) URL.revokeObjectURL(shareUrl);
+    shareUrl = URL.createObjectURL(blob);
+    $('#shareImgBox').innerHTML = `<img class="share-img" id="shareImg" src="${shareUrl}" alt="番茄人格分享圖" width="1080" height="1350">`;
+    $('#shareDl').href = shareUrl;
+    $('#shareText').textContent = text;
+    $('#shareCopy').textContent = '複製文字和連結';
+    $('#shareDlg').showModal();
+  } catch {
+    try { await navigator.clipboard.writeText(text); btn.textContent = '已複製分享文字'; return; } catch {}
+  } finally { btn.disabled = false; if (btn.textContent === '產生分享圖中…') btn.textContent = label; }
 }
 
 /* ---------- 事件 ---------- */
@@ -507,10 +592,12 @@ document.addEventListener('click', (e) => {
   if (d.clear === 'budget') { view.budget = null; renderGrid(false); return; }
   if ('retry' in d) { renderGrid(false); renderBelt(); return; }
   if (d.mode) { start(d.mode); return; }
+  if ('rename' in d) { askName('', -1); return; }
   if (d.ans) { answer(Number(d.ans), b); return; }
   if (d.swipe) { swipe(d.swipe === '1'); return; }
   if (d.replay) { start(d.replay); return; }
   if ('share' in d) { share(b); return; }
+  if (b.id === 'shareCopy') { navigator.clipboard?.writeText($('#shareText').textContent).then(() => { b.textContent = '已複製，貼給朋友吧'; }).catch(() => {}); return; }
   if ('back' in d) { game.step = Math.max(0, game.step - 1); game.a.length = game.step; if (game.mode === 'quiz') askQuiz(-1); else askSwipe(true); return; }
   if ('skip' in d) { if ($('#gameDlg').open) $('#gameDlg').close(); else $('.belt-sec').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
   if ('restart' in d) { chooser(-1).then(focusStage); return; }
