@@ -139,7 +139,7 @@ function cpSearch(q) {
   if (!cpSearches.has(k)) {
     cpSearches.set(k, fetch(`/api/shop?m=search&q=${encodeURIComponent(q)}`).then(async (r) => {
       let j; try { j = await r.json(); } catch { j = null; }
-      if (!r.ok || !j?.ok) throw new Error(j?.error || '酷澎搜尋暫時沒有回應，請稍後再試');
+      if (!r.ok || !j?.ok) throw new Error(j?.error || '搜尋暫時沒有回應，請稍後再試');
       return j.list.map((x, n) => { const it = byId.get(x.id) || { ...x, m: 'search', rank: n + 1, total: j.list.length }; byId.set(x.id, it); return it; });
     }).catch((e) => { cpSearches.delete(k); throw e; }));
   }
@@ -162,20 +162,18 @@ async function renderGrid(scroll) {
     grid.innerHTML = `<li class="msg">${esc(e.message)}<br><button class="btn ghost" type="button" data-retry>重新整理商品</button></li>`; $('#listN').textContent = ''; return;
   }
   if (t !== gridTicket) return;
-  let fromCp = false;
   if (view.q) {
     const words = view.q.toLowerCase().split(/\s+/).filter(Boolean);
     list = list.filter((x) => words.every((w) => x.name.toLowerCase().includes(w) || (x.cat || '').toLowerCase().includes(w)));
     // 網站的熱銷清單裡沒有：直接到酷澎搜尋
     if (!list.length) {
-      grid.innerHTML = `<li class="msg">熱銷清單裡沒有「${esc(view.q)}」，正在到酷澎幫你找…</li>`;
-      try { list = await cpSearch(view.q); fromCp = true; }
+      grid.innerHTML = `<li class="msg">正在幫你找「${esc(view.q)}」…</li>`;
+      try { list = await cpSearch(view.q); }
       catch (e) {
         if (t !== gridTicket) return;
         grid.innerHTML = `<li class="msg">${esc(e.message)}<br><button class="btn ghost" type="button" data-retry>再找一次</button></li>`; $('#listN').textContent = ''; return;
       }
       if (t !== gridTicket) return;
-      $('#listTitle').textContent = `酷澎搜尋「${view.q}」`;
     }
   }
   if (view.budget) list = list.filter((x) => x.price >= view.budget.lo && x.price < view.budget.hi);
@@ -184,9 +182,9 @@ async function renderGrid(scroll) {
   else if (view.sort === 'desc') list = [...list].sort((a, b) => b.price - a.price);
   else if (view.src.length > 1 || view.q) list = [...list].sort((a, b) => a.rank / a.total - b.rank / b.total);
   swap(() => {
-    $('#listN').textContent = `${list.length} 件${fromCp ? '（來自酷澎搜尋）' : ''}`;
+    $('#listN').textContent = `${list.length} 件`;
     grid.innerHTML = list.length ? list.map(cardHtml).join('')
-      : `<li class="msg">${view.q ? `酷澎上也找不到「${esc(view.q)}」。換個說法，或拿掉一些條件再找一次。` : '沒有符合條件的商品。拿掉一些條件再看看。'}</li>`;
+      : `<li class="msg">${view.q ? `找不到「${esc(view.q)}」。換個說法，或拿掉一些條件再找一次。` : '沒有符合條件的商品。拿掉一些條件再看看。'}</li>`;
   });
   if (scroll) $('.shop').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' });
   syncUrl();

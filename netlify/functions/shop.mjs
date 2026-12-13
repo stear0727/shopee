@@ -146,7 +146,7 @@ async function search(st, q) {
     await st.setJSON('rl/search', { hour, n: n + 1 }).catch(() => {});
   }
   const r = await cpCall('GET', '/products/search', `keyword=${encodeURIComponent(kw)}&limit=10&${IMG}`);
-  if (!r.ok) return old?.list ? json(200, { ok: true, at: old.at, stale: true, list: old.list }) : json(r.status === 429 ? 429 : 502, { ok: false, error: r.status === 429 ? '現在搜尋的人太多了，請過幾分鐘再試' : '酷澎搜尋暫時沒有回應，請稍後再試' });
+  if (!r.ok) return old?.list ? json(200, { ok: true, at: old.at, stale: true, list: old.list }) : json(r.status === 429 ? 429 : 502, { ok: false, error: r.status === 429 ? '現在搜尋的人太多了，請過幾分鐘再試' : '搜尋暫時沒有回應，請稍後再試' });
   const { data } = await products(r), at = Date.now();
   if (st) await st.setJSON(key, { at, list: data.list }).catch(() => {});
   return json(200, { ok: true, at, list: data.list }, data.list.length ? 'public, max-age=60' : 'no-store', data.list.length ? true : false);
