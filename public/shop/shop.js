@@ -79,9 +79,9 @@ const tagsHtml = (x) => {
   return t.length ? `<ul class="tags">${t.join('')}</ul>` : '';
 };
 const priceHtml = (x, cls = '') => `<span class="price ${cls}"><small>$</small>${money(x.price)}</span>`;
-// 每件商品都標註「去看看」
-const cheapHtml = (cls = '') => `<span class="cheap ${cls}">去看看</span>`;
-const goLink = (x, label = '去看看', cls = 'btn go') => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener">${label}</a>`;
+// 每件商品都標註「點我看更便宜」
+const cheapHtml = (cls = '') => `<span class="cheap ${cls}">點我看更便宜</span>`;
+const goLink = (x, label = '點我看更便宜', cls = 'btn go') => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener">${label}</a>`;
 function swap(fn) {
   if (document.startViewTransition && !reduce.matches) document.startViewTransition(fn);
   else fn();
@@ -130,7 +130,7 @@ const cardHtml = (x) => `<li class="card">
   <img src="${esc(x.img)}" alt="" loading="lazy" width="256" height="256">
   <p class="name">${esc(x.name)}</p>
   ${tagsHtml(x)}
-  <div class="card-foot">${priceHtml(x)}<a class="add" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener" aria-label="去看看：${esc(x.name.slice(0, 60))}（開新分頁）">+</a></div>
+  <div class="card-foot">${priceHtml(x)}<a class="add" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener" aria-label="看商品頁：${esc(x.name.slice(0, 60))}（開新分頁）">+</a></div>
 </li>`;
 // 到酷澎搜尋（網站清單裡找不到時）：同一個關鍵字在這個分頁只問一次
 const cpSearches = new Map();
