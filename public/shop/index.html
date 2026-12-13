@@ -50,6 +50,11 @@
     </div>
   </section>
 
+  <section class="events" aria-labelledby="evTitle" hidden>
+    <div class="ev-head"><h2 id="evTitle">酷澎熱門活動</h2><p>點活動看商品，或直接到酷澎逛完整活動。</p></div>
+    <ul class="ev-list" id="evList"></ul>
+  </section>
+
   <nav class="cats" aria-label="商品分類">
     <div class="cats-row" id="cats"></div>
   </nav>
@@ -70,6 +75,7 @@
         </label>
       </div>
     </div>
+    <div class="ev-bar" id="evBar" hidden></div>
     <ul class="grid" id="grid" aria-live="polite"></ul>
   </section>
 </main>
@@ -86,9 +92,10 @@
 <dialog class="drawer" id="bag" aria-labelledby="bagTitle">
   <div class="drawer-in">
     <div class="drawer-top"><h2 id="bagTitle">購物清單</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
-    <p class="bag-note">清單只存在這台裝置上。結帳請到酷澎，每件商品各自前往購買。</p>
+    <p class="bag-note">清單只存在這台裝置上。商品都在酷澎出貨，在酷澎結帳。</p>
     <ul class="bag-list" id="bagList"></ul>
     <p class="bag-sum" id="bagSum"></p>
+    <div class="bag-run" id="bagRun"></div>
   </div>
 </dialog>
 </body>

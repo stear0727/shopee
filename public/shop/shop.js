@@ -15,6 +15,23 @@ const CATS = [
   ['1009', '運動休閒'], ['1015', '服飾'], ['1010', '書籍影音'], ['1012', '文具辦公'],
 ];
 const CAT_NAME = Object.fromEntries(CATS);
+const BEST_IDS = new Set(CATS.slice(1).map((c) => c[0]));
+const M_RE = /^(gold|\d{4}|[he]\d{1,12})$/;
+
+/* ---------- 熱門分類、熱門活動 ---------- */
+const meta = { hotcats: [], events: [] };
+const metaLoads = {};
+function loadMeta(k) {
+  metaLoads[k] ||= fetch(`/api/shop?m=${k}`).then((r) => r.json()).then((j) => {
+    if (!j?.ok) throw new Error(j?.error || '讀不到');
+    meta[k] = (k === 'hotcats' ? j.cats : j.events) || [];
+    return meta[k];
+  }).catch((e) => { delete metaLoads[k]; throw e; });
+  return metaLoads[k];
+}
+const nameOf = (m) => CAT_NAME[m] || (m[0] === 'h' && meta.hotcats.find((c) => 'h' + c.id === m)?.name) || (m[0] === 'e' && meta.events.find((e) => 'e' + e.id === m)?.name) || '';
+const titleOf = (m) => (m === 'gold' ? '每日特價' : BEST_IDS.has(m) ? `${CAT_NAME[m]}熱銷排行` : m[0] === 'h' ? `熱門分類：${nameOf(m)}` : `活動：${nameOf(m)}`);
+const mmdd = (s) => (s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '');
 
 /* ---------- 資料 ---------- */
 const loads = new Map();
@@ -62,7 +79,9 @@ const tagsHtml = (x) => {
   return t.length ? `<ul class="tags">${t.join('')}</ul>` : '';
 };
 const priceHtml = (x, cls = '') => `<span class="price ${cls}"><small>$</small>${money(x.price)}</span>`;
-const goLink = (x, label = '到酷澎購買', cls = 'btn go') => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener">${label}</a>`;
+// 每件商品都標註「酷澎買更便宜」
+const cheapHtml = (cls = '') => `<span class="cheap ${cls}">酷澎買更便宜</span>`;
+const goLink = (x, label = '到酷澎買更便宜', cls = 'btn go') => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener">${label}</a>`;
 function swap(fn) {
   if (document.startViewTransition && !reduce.matches) document.startViewTransition(fn);
   else fn();
@@ -110,23 +129,35 @@ function fly(img) {
     $('#bagBtn').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300 });
   });
 }
+// 一次買齊：酷澎沒辦法從外部直接放進購物車，瀏覽器也會擋一次開很多分頁，
+// 所以依序開啟每件商品（每次都是使用者點的連結），客人在酷澎加入購物車後回來按下一件，最後在酷澎一次結帳。
+const opened = new Set();   // 這次已開過的商品（只在這個分頁記住）
 function renderBag() {
-  const ul = $('#bagList');
-  if (!bag.length) { ul.innerHTML = '<li class="msg">清單是空的。看到喜歡的商品，按「+」先存起來。</li>'; $('#bagSum').textContent = ''; return; }
-  ul.innerHTML = bag.map((x) => `<li class="bag-item"><img src="${esc(x.img)}" alt="" loading="lazy">
-    <div><p class="name">${esc(x.name)}</p><div class="bag-row">${priceHtml(x)}<button type="button" data-rm="${esc(x.id)}">移除</button>${goLink(x, '去買', '')}</div></div></li>`).join('');
+  const ul = $('#bagList'), run = $('#bagRun');
+  if (!bag.length) { ul.innerHTML = '<li class="msg">清單是空的。看到喜歡的商品，按「+」先存起來。</li>'; $('#bagSum').textContent = ''; run.innerHTML = ''; return; }
+  ul.innerHTML = bag.map((x) => `<li class="bag-item${opened.has(x.id) ? ' done' : ''}"><img src="${esc(x.img)}" alt="" loading="lazy">
+    <div><p class="name">${opened.has(x.id) ? '<span class="ok">✓ 已開啟</span>' : ''}${esc(x.name)}</p>${cheapHtml('sm')}
+    <div class="bag-row">${priceHtml(x)}<button type="button" data-rm="${esc(x.id)}">移除</button><a href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener" data-opened="${esc(x.id)}">單買這件</a></div></div></li>`).join('');
   const sum = bag.reduce((s, x) => s + (x.price || 0), 0);
   $('#bagSum').textContent = `共 ${bag.length} 件，合計約 $${money(sum)}（以酷澎結帳金額為準）`;
+  const next = bag.find((x) => !opened.has(x.id)), n = bag.filter((x) => opened.has(x.id)).length;
+  run.innerHTML = next
+    ? `<h3>一次買齊 ${bag.length} 件</h3>
+       <ol class="how"><li>按下面的按鈕開啟商品，在酷澎按「加入購物車」</li><li>回到這裡按下一件，直到全部加完</li><li>在酷澎購物車一次結帳</li></ol>
+       <a class="btn go buyall" href="${esc(next.url)}" target="_blank" rel="sponsored nofollow noopener" data-opened="${esc(next.id)}">${n ? `開啟下一件（${n + 1}/${bag.length}）` : `開始一次買齊（1/${bag.length}）`}</a>
+       <p class="run-name">${esc(next.name)}</p>`
+    : `<h3>全部 ${bag.length} 件都開過了</h3><p class="run-name">確認每件都加入酷澎購物車後，到酷澎購物車一次結帳就完成了。</p>
+       <button class="link" type="button" data-rerun>重新從第一件開始</button>`;
 }
 
 /* ---------- 商品詳情 ---------- */
 async function openDetail(id) {
   const x = byId.get(id) || bag.find((b) => b.id === id); if (!x) return;
   const d = $('#detail');
-  $('#detailIn').innerHTML = `<div class="drawer-top"><span class="d-cat">${esc(CAT_NAME[x.m] || x.cat || '')}${x.rank && x.m !== 'gold' ? `分類熱銷第 ${x.rank} 名` : ''}</span><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+  $('#detailIn').innerHTML = `<div class="drawer-top"><span class="d-cat">${esc(nameOf(x.m) || x.cat || '')}${x.rank && BEST_IDS.has(x.m) ? `熱銷第 ${x.rank} 名` : x.m[0] === 'h' ? ` 熱門分類第 ${x.rank} 名` : ''}</span><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
     <img class="d-img" src="${esc(x.img)}" alt="">
     <h2 class="d-name" id="dName">${esc(x.name)}</h2>
-    ${priceHtml(x, 'd-price')}
+    <div class="d-pr">${priceHtml(x, 'd-price')}${cheapHtml()}</div>
     ${tagsHtml(x)}
     <div class="d-act">${goLink(x)}<button class="btn ghost" type="button" data-add="${esc(x.id)}" aria-pressed="false">加入購物清單</button></div>
     <div class="d-more" id="dMore"></div>`;
@@ -143,7 +174,10 @@ async function openDetail(id) {
 /* ---------- 商品牆 ---------- */
 const view = { src: ['gold'], title: '每日特價', q: '', budget: null, rocket: false, sort: 'rank' };
 function catsBar() {
-  $('#cats').innerHTML = CATS.map(([id, n]) => `<button class="cat" type="button" data-cat="${id}" aria-pressed="${!view.q && view.src.length === 1 && view.src[0] === id}">${esc(n)}</button>`).join('');
+  const btn = (id, n) => `<button class="cat" type="button" data-cat="${id}" aria-pressed="${!view.q && view.src.length === 1 && view.src[0] === id}">${esc(n)}</button>`;
+  $('#cats').innerHTML = btn('gold', '每日特價')
+    + `<span class="cat-g">熱銷排行</span>${CATS.slice(1).map(([id, n]) => btn(id, n)).join('')}`
+    + (meta.hotcats.length ? `<span class="cat-g">熱門分類</span>${meta.hotcats.slice(0, 12).map((c) => btn('h' + c.id, c.name)).join('')}` : '');
 }
 function chips() {
   const c = [];
@@ -153,6 +187,7 @@ function chips() {
 }
 const cardHtml = (x) => `<li class="card">
   <button class="open" type="button" data-open="${esc(x.id)}"><span class="sr">看商品詳情：${esc(x.name)}</span></button>
+  ${cheapHtml('corner')}
   <img src="${esc(x.img)}" alt="" loading="lazy" width="256" height="256">
   <p class="name">${esc(x.name)}</p>
   ${tagsHtml(x)}
@@ -163,6 +198,9 @@ async function renderGrid(scroll) {
   const t = ++gridTicket;
   catsBar(); chips();
   $('#listTitle').textContent = view.q ? `搜尋「${view.q}」` : view.title;
+  const ev = !view.q && view.src.length === 1 && view.src[0][0] === 'e' && meta.events.find((e) => 'e' + e.id === view.src[0]);
+  $('#evBar').innerHTML = ev ? `<p>${ev.end ? `活動到 ${esc(mmdd(ev.end))}。` : ''}這裡列出部分活動商品，完整活動在酷澎。</p>${goLink(ev, '到酷澎逛完整活動')}` : '';
+  $('#evBar').hidden = !ev;
   const grid = $('#grid');
   if (!grid.children.length || view.q) grid.innerHTML = `<li class="msg">${view.q ? '正在所有分類裡搜尋…' : '商品上架中…'}</li>`;
   let list;
@@ -205,10 +243,28 @@ async function renderBelt() {
     const list = (await load('gold')).slice(0, 24);
     if (!list.length) { $('.belt-sec').hidden = true; return; }
     const plate = (x, dup) => `<li><button class="plate t${tier(x.price)}" type="button" data-open="${esc(x.id)}"${dup ? ' tabindex="-1" aria-hidden="true"' : ''}>
-      <span class="plate-in"><img src="${esc(x.img)}" alt="" loading="lazy"><span class="tag">$${money(x.price)}</span></span><span class="sr">${esc(x.name)}，$${money(x.price)}</span></button></li>`;
+      <span class="plate-in">${cheapHtml('plate-cheap')}<img src="${esc(x.img)}" alt="" loading="lazy"><span class="tag">$${money(x.price)}</span></span><span class="sr">${esc(x.name)}，$${money(x.price)}</span></button></li>`;
     tr.innerHTML = list.map((x) => plate(x, false)).join('') + list.map((x) => plate(x, true)).join('');
     tr.style.setProperty('--dur', `${list.length * 4.5}s`);
   } catch { $('.belt-sec').hidden = true; }
+}
+
+/* ---------- 酷澎熱門活動 ---------- */
+async function renderEvents() {
+  const sec = $('.events'), ul = $('#evList');
+  try {
+    const evs = await loadMeta('events');
+    if (!evs.length) { sec.hidden = true; return; }
+    ul.innerHTML = evs.map((e) => `<li class="ev">
+      <button class="ev-open" type="button" data-ev="${esc(e.id)}">
+        ${e.banner ? `<img src="${esc(e.banner)}" alt="" loading="lazy">` : `<span class="ev-noimg" aria-hidden="true">🎉</span>`}
+        <span class="ev-name">${esc(e.name)}</span>
+        <span class="ev-meta">${[e.end ? `到 ${mmdd(e.end)}` : '', e.count ? `${money(e.count)} 件商品` : ''].filter(Boolean).join('，')}</span>
+      </button>
+      ${goLink(e, '到酷澎逛活動', 'ev-go')}
+    </li>`).join('');
+    sec.hidden = false;
+  } catch { sec.hidden = true; }
 }
 
 /* ---------- 幫你挑 ---------- */
@@ -278,7 +334,7 @@ function score(items, what, budget, speed) {
   const maxP = Math.max(...pool.map((x) => x.price), 1);
   return pool.map((x) => {
     const why = []; let s = 40 * (1 - (x.rank - 1) / Math.max(x.total, 1));
-    if (x.rank <= 10 && x.m !== 'gold') why.push(`${CAT_NAME[x.m]}熱銷第 ${x.rank} 名`);
+    if (x.rank <= 10 && BEST_IDS.has(x.m)) why.push(`${CAT_NAME[x.m]}熱銷第 ${x.rank} 名`);
     if (x.m === 'gold') why.push('今天的特價商品');
     if (budget?.b) {
       if (x.price >= lo && x.price < hi) { s += 30; why.push(`在 ${budget.t} 的預算內`); }
@@ -305,7 +361,7 @@ async function result() {
   const match = items.filter((x) => (!budget?.b || (x.price >= budget.b[0] && x.price < budget.b[1])) && (speed?.v !== 'fast' || x.rocket));
   const summary = [what.t === '都可以' ? '今日特價' : what.t, budget?.b ? budget.t : '', speed?.v === 'fast' ? '火箭速配' : speed?.v === 'cheap' ? '便宜優先' : ''].filter(Boolean).join('、');
   await stageSwap(`<div class="q"><h3 tabindex="-1">依「${esc(summary)}」挑了這三件</h3>
-    <ul class="picks">${top.map((r, k) => `<li class="pick"><span class="medal">${medals[k]}</span><img src="${esc(r.x.img)}" alt="" loading="lazy">
+    <ul class="picks">${top.map((r, k) => `<li class="pick"><span class="medal">${medals[k]}</span>${cheapHtml('corner')}<img src="${esc(r.x.img)}" alt="" loading="lazy">
       <div><p class="name">${esc(r.x.name)}</p>${priceHtml(r.x)}${r.why.length ? `<p class="why">${r.why.map(esc).join('<br>')}</p>` : ''}
       <div class="open"><button class="link" type="button" data-open="${esc(r.x.id)}">看詳情</button></div></div></li>`).join('')}</ul>
     <div class="q-actions">
@@ -331,8 +387,11 @@ document.addEventListener('click', (e) => {
   if (d.open) { openDetail(d.open); return; }
   if (d.add) { const img = b.closest('.card, .drawer-in')?.querySelector('img'); toggleBag(d.add, img); return; }
   if (d.rm) { toggleBag(d.rm); return; }
+  if (d.opened) { opened.add(d.opened); setTimeout(renderBag, 0); return; }
+  if ('rerun' in d) { opened.clear(); renderBag(); return; }
   if ('close' in d) { b.closest('dialog')?.close(); return; }
-  if (d.cat) { view.q = ''; $('#q').value = ''; view.src = [d.cat]; view.title = CAT_NAME[d.cat]; view.budget = null; renderGrid(false); return; }
+  if (d.cat) { view.q = ''; $('#q').value = ''; view.src = [d.cat]; view.title = titleOf(d.cat); view.budget = null; renderGrid(false); return; }
+  if (d.ev) { view.q = ''; $('#q').value = ''; view.src = ['e' + d.ev]; view.title = titleOf('e' + d.ev); view.budget = null; renderGrid(true); return; }
   if (d.clear === 'q') { view.q = ''; $('#q').value = ''; renderGrid(false); return; }
   if (d.clear === 'budget') { view.budget = null; renderGrid(false); return; }
   if ('retry' in d) { renderGrid(false); renderBelt(); return; }
@@ -364,6 +423,10 @@ window.addEventListener('storage', (e) => { if (e.key === BAG_KEY) { try { bag =
 (function init() {
   const u = new URL(location.href), c = u.searchParams.get('c'), q = (u.searchParams.get('q') || '').trim().slice(0, 40);
   if (q) { view.q = q; $('#q').value = q; }
-  else if (c && CAT_NAME[c]) { view.src = [c]; view.title = CAT_NAME[c]; }
-  saveBag(); ask(0); renderBelt(); renderGrid(false);
+  else if (c && M_RE.test(c)) { view.src = [c]; view.title = titleOf(c); }
+  saveBag(); ask(0); renderBelt(); renderEvents();
+  // 熱門分類、活動的名稱要等清單回來；網址指定的是它們時先等一下再畫商品牆
+  const hc = loadMeta('hotcats').then(() => catsBar()).catch(() => {});
+  const wait = c && c[0] === 'h' ? hc : c && c[0] === 'e' ? loadMeta('events').catch(() => {}) : null;
+  if (wait) wait.then(() => { view.title = titleOf(c) || '商品'; renderGrid(false); }); else renderGrid(false);
 })();

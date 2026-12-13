@@ -1,15 +1,19 @@
-// /api/shop — 公開購物頁（/shop）用的酷澎商品清單。不需要存取碼，所以只開放唯讀的商品清單：
+// /api/shop — 公開購物頁（/shop）用的酷澎資料。不需要存取碼，所以只開放唯讀清單：
 //   GET /api/shop?m=gold        每日特價
-//   GET /api/shop?m=1001…1015   各分類熱銷排行
-// 結果存進 Netlify Blobs 一小時（不論多少人逛，每個分類每小時最多呼叫酷澎一次）；酷澎暫時失敗時沿用舊資料。
-// 只回傳公開欄位；商品連結用 API 回傳的夥伴追蹤網址，且只允許酷澎網域。
+//   GET /api/shop?m=1001…1015   各大類熱銷排行
+//   GET /api/shop?m=hotcats     熱門分類（即時排名）     m=h<分類ID>  該熱門分類的商品
+//   GET /api/shop?m=events      酷澎熱門活動（附活動分潤連結）  m=e<活動ID>  該活動的商品
+// 熱門分類與活動的 ID 必須在目前的清單裡，避免被拿來任意呼叫酷澎。
+// 結果存進 Netlify Blobs 一小時（不論多少人逛，每份清單每小時最多呼叫酷澎一次）；酷澎暫時失敗時沿用舊資料。
+// 只回傳公開欄位；連結都是用站長金鑰產生的夥伴連結，且只允許酷澎網域。
 import { getStore } from '@netlify/blobs';
 import { cpCall } from '../lib/coupang-api.mjs';
 
 export const config = { path: '/api/shop' };
 
 const TTL = 60 * 60e3;
-const CATS = new Set(['gold', ...Array.from({ length: 15 }, (_, k) => String(1001 + k))]);
+const BEST = new Set(Array.from({ length: 15 }, (_, k) => String(1001 + k)));
+const IMG = 'imageSize=512x512';
 const CP_HOST = /(^|\.)coupang\.com$|^coupa\.ng$/i;
 const CP_IMG = /(^|\.)(coupangcdn\.com|coupang\.com)$/i;
 
@@ -45,22 +49,8 @@ async function fillLinks(list) {
   return list.filter((x) => x.url);
 }
 
-export default async (req) => {
-  if (req.method !== 'GET') return json(405, { ok: false, error: 'Method not allowed' });
-  const m = new URL(req.url).searchParams.get('m') || 'gold';
-  if (!CATS.has(m)) return json(400, { ok: false, error: '沒有這個分類' });
-
-  let st = null, old = null;
-  try { st = getStore({ name: 'shoopee-shop' }); old = await st.get(`m/${m}`, { type: 'json' }); } catch { st = null; }
-  if (old && Date.now() - old.at < TTL) return json(200, { ok: true, at: old.at, list: old.list }, 'public, max-age=300');
-
-  const r = m === 'gold'
-    ? await cpCall('GET', '/products/goldbox', 'imageSize=512x512')
-    : await cpCall('GET', `/products/bestcategories/${m}`, 'limit=40&imageSize=512x512');
-  if (!r.ok) {
-    if (old?.list?.length) return json(200, { ok: true, at: old.at, stale: true, list: old.list }, 'public, max-age=120');
-    return json(r.status === 503 ? 503 : 502, { ok: false, error: r.status === 503 ? '商店還沒設定好，請稍後再來' : '商品暫時讀不到，請稍後再試' });
-  }
+// 酷澎商品陣列 → 公開商品清單（沒有追蹤網址的補夥伴短網址）
+async function products(r) {
   const raw = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.productData) ? r.data.productData : [];
   const seen = new Set(), why = {};
   let list = [];
@@ -72,9 +62,75 @@ export default async (req) => {
   }
   const noUrl = list.filter((x) => !x.url).length;
   list = await fillLinks(list);
+  return { data: { list }, empty: list.length ? null : { raw: raw.length, type: Array.isArray(r.data) ? 'array' : typeof r.data, ...why, noUrl } };
+}
+// 活動連結：帶 ev_活動ID 追蹤參數（和管理端相同，點擊統計才能算出每個活動的成效）
+async function eventLink(id) {
+  const r = await cpCall('POST', '/deeplink', '', { coupangUrls: [`https://pages.tw.coupang.com/f/${id}`], subParam: `ev_${id}` });
+  const d = r.ok && Array.isArray(r.data) ? r.data[0] : null;
+  return d ? okUrl(d.shortenUrl, CP_HOST) || okUrl(d.landingUrl, CP_HOST) : '';
+}
+const ymd = (v) => txt(v, 10).replace(/[^\d-]/g, '');
+const twToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+
+async function build(m, get) {
+  if (m === 'gold') { const r = await cpCall('GET', '/products/goldbox', IMG); return r.ok ? products(r) : r; }
+  if (BEST.has(m)) { const r = await cpCall('GET', `/products/bestcategories/${m}`, `limit=40&${IMG}`); return r.ok ? products(r) : r; }
+  if (m === 'hotcats') {
+    const r = await cpCall('GET', '/products/hotcategories', 'top=30'); if (!r.ok) return r;
+    const cats = (Array.isArray(r.data) ? r.data : []).map((c) => ({ id: pid(c.categoryId), name: txt(c.categoryName, 30), rank: num(c.rank) }))
+      .filter((c) => c.id && c.name).slice(0, 30);
+    return { data: { cats }, empty: cats.length ? null : { raw: 0 } };
+  }
+  if (m === 'events') {
+    const r = await cpCall('GET', '/events', 'limit=30'); if (!r.ok) return r;
+    const today = twToday();
+    const evs = (Array.isArray(r.data) ? r.data : []).map((e) => ({ id: pid(e.eventId), name: txt(e.eventName, 80), banner: okUrl(e.bannerImageUrl, CP_IMG), count: num(e.productCount), start: ymd(e.startDate), end: ymd(e.endDate) }))
+      .filter((e) => e.id && e.name && (!e.end || e.end >= today)).slice(0, 12);
+    await Promise.all(evs.map(async (e) => { e.url = await eventLink(e.id); }));
+    const events = evs.filter((e) => e.url);
+    return { data: { events }, empty: events.length ? null : { raw: evs.length } };
+  }
+  const h = m.match(/^h(\d{1,12})$/), e = m.match(/^e(\d{1,12})$/);
+  if (h) {
+    const hc = await get('hotcats');
+    if (!hc.data?.cats?.some((c) => c.id === h[1])) return { status: 404, error: '這個熱門分類已經下架' };
+    const r = await cpCall('GET', `/products/hotcategories/${h[1]}`, `limit=40&${IMG}`); return r.ok ? products(r) : r;
+  }
+  if (e) {
+    const ev = await get('events');
+    if (!ev.data?.events?.some((x) => x.id === e[1])) return { status: 404, error: '這個活動已經結束' };
+    const r = await cpCall('GET', `/events/${e[1]}/products`, `limit=40&offset=0&${IMG}`); return r.ok ? products(r) : r;
+  }
+  return { status: 400, error: '沒有這個分類' };
+}
+
+// 讀快取；過期才重建。回傳 { at, data, stale? } 或 { status, error }
+async function get(st, m) {
+  let old = null;
+  try { old = st && (await st.get(`m/${m}`, { type: 'json' })); } catch {}
+  if (old && !old.data && old.list) old = { at: old.at, data: { list: old.list } };   // 舊格式
+  if (old && Date.now() - old.at < TTL) return old;
+  const res = await build(m, (k) => get(st, k));
+  if (res.status) return old?.data ? { ...old, stale: true } : res;
   const at = Date.now();
-  // 空清單不快取，並附上被濾掉的原因（只有數量，方便排查）
-  if (!list.length) return json(200, { ok: true, at, list, empty: { raw: raw.length, type: Array.isArray(r.data) ? 'array' : typeof r.data, ...why, noUrl } }, 'no-store', false);
-  if (st) { try { await st.setJSON(`m/${m}`, { at, list }); } catch {} }
-  return json(200, { ok: true, at, list }, 'public, max-age=300');
+  if (res.empty) return { at, data: res.data, empty: res.empty };
+  if (st) { try { await st.setJSON(`m/${m}`, { at, data: res.data }); } catch {} }
+  return { at, data: res.data };
+}
+
+export default async (req) => {
+  if (req.method !== 'GET') return json(405, { ok: false, error: 'Method not allowed' });
+  const m = new URL(req.url).searchParams.get('m') || 'gold';
+  if (!/^(gold|hotcats|events|\d{4}|[he]\d{1,12})$/.test(m)) return json(400, { ok: false, error: '沒有這個分類' });
+  let st = null;
+  try { st = getStore({ name: 'shoopee-shop' }); } catch {}
+  const r = await get(st, m);
+  if (r.status) {
+    const msg = r.status === 503 ? '商店還沒設定好，請稍後再來' : r.status === 404 || r.status === 400 ? r.error : '商品暫時讀不到，請稍後再試';
+    return json(r.status === 503 ? 503 : r.status === 404 || r.status === 400 ? r.status : 502, { ok: false, error: msg });
+  }
+  // 空清單不進 CDN 快取，並附上被濾掉的原因（只有數量，方便排查）
+  if (r.empty) return json(200, { ok: true, at: r.at, ...r.data, empty: r.empty }, 'no-store', false);
+  return json(200, { ok: true, at: r.at, ...(r.stale ? { stale: true } : {}), ...r.data }, r.stale ? 'public, max-age=120' : 'public, max-age=300');
 };
