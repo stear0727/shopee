@@ -29,9 +29,8 @@
   <section class="guide" aria-labelledby="guideTitle">
     <div class="guide-intro">
       <div class="tomato" id="tomato" aria-hidden="true"><span class="leaf"></span></div>
-      <h1 id="guideTitle">不知道買什麼？<br><span class="nw">回答三題，</span><span class="nw">幫你挑。</span></h1>
-      <p>從酷澎正在熱賣的商品裡，挑出最符合你需求的三件。</p>
-      <ol class="steps" id="steps" aria-label="進度"><li>想買什麼</li><li>預算</li><li>多快要</li></ol>
+      <h1 id="guideTitle">不知道買什麼？<br><span class="nw">玩 20 秒，</span><span class="nw">幫你挑。</span></h1>
+      <p>回答幾個生活小問題，從酷澎正在熱賣的商品裡挑出最適合你的三件。</p>
     </div>
     <div class="guide-stage" id="stage" aria-live="polite"></div>
   </section>
@@ -91,6 +90,13 @@
   <p>Tomatopick 是酷澎合作夥伴推廣網站：透過本站連結購買，本站可能獲得分潤，你付的價格不變。</p>
   <p>價格、優惠與庫存以酷澎商品頁為準。<span id="stamp"></span></p>
 </footer>
+
+<dialog class="game-dlg" id="gameDlg" aria-labelledby="gameDlgTitle">
+  <div class="gd-in">
+    <div class="drawer-top"><h2 id="gameDlgTitle">不知道買什麼？玩 20 秒，幫你挑</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+    <div id="gameSlot"></div>
+  </div>
+</dialog>
 
 <dialog class="drawer" id="detail" aria-labelledby="dName">
   <div class="drawer-in" id="detailIn"></div>
