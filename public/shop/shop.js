@@ -340,7 +340,7 @@ function askName(next = '', dir = 1) {
       <button class="btn" type="submit">開始玩</button></div>
     <p class="nick-err" id="nickErr" aria-live="polite"></p>
     <p class="nick-hint">最多 12 個字。暱稱只存在這台裝置，會出現在你的結果和分享圖上。</p>
-    <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></form>`, dir)
+    <div class="q-foot"><button class="link" type="button" data-restart>${nickNext ? '換個玩法' : '回到選玩法'}</button><button class="link" type="button" data-skip>不用了，我自己逛</button></div></form>`, dir)
     .then(() => $('#nickIn')?.focus({ preventScroll: true }));
 }
 document.addEventListener('submit', (e) => {
@@ -351,15 +351,15 @@ document.addEventListener('submit', (e) => {
   nick = v; try { localStorage.setItem(NICK_KEY, v); } catch {}
   if (nickNext) start(nickNext); else chooser(1).then(focusStage);
 });
+// 先選玩法，選好後還沒有暱稱才問暱稱
 function chooser(dir = 0) {
-  if (!nick) return askName('', dir);
   game.mode = ''; game.step = 0; game.a = []; tomato();
-  return stageSwap(`<div class="q"><h3 tabindex="-1">嗨，${esc(nick)}！選一個玩法</h3>
+  return stageSwap(`<div class="q"><h3 tabindex="-1">${nick ? `嗨，${esc(nick)}！選一個玩法` : '選一個玩法'}</h3>
     <div class="modes">
       <button class="mode" type="button" data-mode="quiz"><i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
       <button class="mode" type="button" data-mode="swipe"><i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
     </div>
-    <div class="q-foot"><button class="link" type="button" data-rename>改暱稱</button><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
+    <div class="q-foot">${nick ? '<button class="link" type="button" data-rename>改暱稱</button>' : '<span></span>'}<button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
 async function start(mode) {
   if (!nick) { await askName(mode); return; }
