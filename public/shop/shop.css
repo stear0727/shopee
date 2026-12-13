@@ -124,6 +124,10 @@ main { padding: 0 var(--pad); }
 .persona h3 { margin: 0; font-size: 24px; }
 .persona p { margin: 2px 0 0; font-size: 15px; }
 .persona .p-kick { margin: 0; font-size: 13px; font-weight: 700; }
+.pick .cheap.corner { top: auto; bottom: 8px; }   /* 推薦卡上方有名次標籤，標註放到右下角 */
+.picks .pick { padding-bottom: 42px; }
+.p-share { display: block; width: 100%; margin: -4px 0 16px; }
+@media (min-width: 700px) { .p-share { width: auto; margin-left: auto; } }
 .p-sub { margin: 0 0 12px; font-size: 15px; color: var(--ink-soft); }
 h4.p-sub { font-weight: 700; }
 .q-foot { display: flex; justify-content: space-between; margin-top: 16px; font-size: 15px; }
@@ -309,7 +313,6 @@ h4.p-sub { font-weight: 700; }
   .ab.n3 .ab-opt { padding: 16px 6px; font-size: 16px; }
   .pick { flex-direction: row; gap: 10px; align-items: center; }
   .pick img { width: 84px; flex: none; }
-  .pick .cheap.corner { top: auto; bottom: 8px; }
   .plate { width: 136px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .ev-open { grid-template-columns: minmax(0, 1fr); min-height: 0; }

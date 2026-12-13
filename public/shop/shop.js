@@ -474,7 +474,7 @@ async function result() {
   }
   const top = pickThree(items, r), medals = ['最適合你', '第二推薦', '第三推薦'];
   const head = r.persona
-    ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">${esc(nick)}，今天的你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><h4 class="p-sub">這三件很適合你</h4>`
+    ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">${esc(nick)}，今天的你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的番茄人格'}</button><h4 class="p-sub">這三件很適合你</h4>`
     : r.keys.length ? `<h3 tabindex="-1">${esc(nick)}的生活關鍵字：${r.keys.map(esc).join('、')}</h3><p class="p-sub">依照這些情境，挑了這三件</p>`
       : '<h3 tabindex="-1">每張都不太像你？</h3><p class="p-sub">那先看看今天的特價，挑了這三件</p>';
   await stageSwap(`<div class="q result">${head}
@@ -483,7 +483,6 @@ async function result() {
       <div class="open"><button class="link" type="button" data-open="${esc(c.x.id)}">看詳情</button></div></div></li>`).join('')}</ul>
     <div class="q-actions">
       <button class="btn" type="button" data-see-all>看全部推薦商品</button>
-      ${r.persona ? `<button class="btn go" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的番茄人格'}</button>` : ''}
       <button class="btn ghost" type="button" data-replay="${game.mode}">再玩一次</button>
       <button class="link" type="button" data-restart>換個玩法</button>
     </div></div>`, 1);
