@@ -3,7 +3,7 @@
 //   GET /api/shop?m=1001…1015   各大類熱銷排行
 //   GET /api/shop?m=hotcats     熱門分類（即時排名）     m=h<分類ID>  該熱門分類的商品
 //   GET /api/shop?m=events      酷澎熱門活動（附活動分潤連結）  m=e<活動ID>  該活動的商品
-//   GET /api/shop?m=search&q=…  到酷澎搜尋（網站清單裡找不到時用；同一個關鍵字存 24 小時，全站每小時最多實際搜尋 40 次）
+//   GET /api/shop?m=search&q=…  到酷澎搜尋（網站清單裡找不到時用；同一個關鍵字存 10 分鐘，全站每小時最多實際搜尋 40 次）
 // 熱門分類與活動的 ID 必須在目前的清單裡，避免被拿來任意呼叫酷澎。
 // 結果存進 Netlify Blobs 一小時（不論多少人逛，每份清單每小時最多呼叫酷澎一次）；酷澎暫時失敗時沿用舊資料。
 // 只回傳公開欄位；連結都是用站長金鑰產生的夥伴連結，且只允許酷澎網域。
@@ -13,7 +13,11 @@ import { cpCall } from '../lib/coupang-api.mjs';
 
 export const config = { path: '/api/shop' };
 
-const TTL = 60 * 60e3;
+// 更新方式比照 Tomatopick 管理端：資料只暫存 10 分鐘，客人打開網站就會拿到 10 分鐘內的最新酷澎資料
+const TTL = 10 * 60e3;
+// 已經產生過的夥伴短網址（商品／活動 ID → 網址）：重新抓清單時沿用，不必每 10 分鐘重新產生
+const linkMemo = new Map();
+const remember = (list) => { for (const x of list || []) if (x?.id && x.url) { linkMemo.delete(x.id); linkMemo.set(x.id, x.url); } while (linkMemo.size > 3000) linkMemo.delete(linkMemo.keys().next().value); };
 const BEST = new Set(Array.from({ length: 15 }, (_, k) => String(1001 + k)));
 const IMG = 'imageSize=512x512';
 const CP_HOST = /(^|\.)coupang\.com$|^coupa\.ng$/i;
@@ -21,7 +25,7 @@ const CP_IMG = /(^|\.)(coupangcdn\.com|coupang\.com)$/i;
 
 const json = (status, obj, cache = 'no-store', cdn = true) => new Response(JSON.stringify(obj), {
   status,
-  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, ...(status === 200 && cdn ? { 'Netlify-CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600' } : {}) },
+  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, ...(status === 200 && cdn ? { 'Netlify-CDN-Cache-Control': 'public, s-maxage=60, stale-while-revalidate=600' } : {}) },
 });
 // 圖片網址可能是 //… 或 http://…：一律補成 https
 const fixProto = (u) => { const v = String(u ?? '').trim(); return v.startsWith('//') ? 'https:' + v : v.replace(/^http:\/\//i, 'https://'); };
@@ -38,6 +42,7 @@ function prod(p) {
 }
 // 沒有追蹤網址的商品：用 /deeplink 換成夥伴短網址（一次最多 20 個）
 async function fillLinks(list) {
+  for (const x of list) if (!x.url && linkMemo.has(x.id)) x.url = linkMemo.get(x.id);
   const need = list.filter((x) => !x.url);
   for (let k = 0; k < need.length; k += 20) {
     const part = need.slice(k, k + 20);
@@ -48,6 +53,7 @@ async function fillLinks(list) {
       if (x) x.url = okUrl(d.shortenUrl, CP_HOST) || okUrl(d.landingUrl, CP_HOST);
     }
   }
+  remember(list);
   return list.filter((x) => x.url);
 }
 
@@ -89,7 +95,7 @@ async function build(m, get) {
     const today = twToday();
     const evs = (Array.isArray(r.data) ? r.data : []).map((e) => ({ id: pid(e.eventId), name: txt(e.eventName, 80), banner: okUrl(e.bannerImageUrl, CP_IMG), count: num(e.productCount), start: ymd(e.startDate), end: ymd(e.endDate) }))
       .filter((e) => e.id && e.name && (!e.end || e.end >= today)).slice(0, 12);
-    await Promise.all(evs.map(async (e) => { e.url = await eventLink(e.id); }));
+    await Promise.all(evs.map(async (e) => { e.url = linkMemo.get('ev' + e.id) || await eventLink(e.id); if (e.url) linkMemo.set('ev' + e.id, e.url); }));
     const events = evs.filter((e) => e.url);
     return { data: { events }, empty: events.length ? null : { raw: evs.length } };
   }
@@ -113,6 +119,7 @@ async function get(st, m) {
   try { old = st && (await st.get(`m/${m}`, { type: 'json' })); } catch {}
   if (old && !old.data && old.list) old = { at: old.at, data: { list: old.list } };   // 舊格式
   if (old && Date.now() - old.at < TTL) return old;
+  remember(old?.data?.list); for (const e of old?.data?.events || []) if (e.url) linkMemo.set('ev' + e.id, e.url);
   const res = await build(m, (k) => get(st, k));
   if (res.status) return old?.data ? { ...old, stale: true } : res;
   const at = Date.now();
@@ -122,14 +129,14 @@ async function get(st, m) {
 }
 
 /* ---------- 到酷澎搜尋 ---------- */
-const SEARCH_TTL = 24 * 3600e3, SEARCH_PER_HOUR = 40;
+const SEARCH_TTL = 10 * 60e3, SEARCH_PER_HOUR = 40;
 const kwOf = (v) => String(v ?? '').normalize('NFC').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 30);
 async function search(st, q) {
   const kw = kwOf(q);
   if (kw.length < 1) return json(400, { ok: false, error: '請輸入關鍵字' });
   const key = `s/${createHash('sha256').update(kw).digest('hex').slice(0, 32)}`;
   const old = st ? await st.get(key, { type: 'json' }).catch(() => null) : null;
-  if (old && Date.now() - old.at < SEARCH_TTL) return json(200, { ok: true, at: old.at, list: old.list }, 'public, max-age=3600');
+  if (old && Date.now() - old.at < SEARCH_TTL) return json(200, { ok: true, at: old.at, list: old.list }, 'public, max-age=60');
   // 全站每小時的實際搜尋次數上限（酷澎搜尋 API 有額度限制）
   const hour = new Date().toISOString().slice(0, 13);
   if (st) {
@@ -142,7 +149,7 @@ async function search(st, q) {
   if (!r.ok) return old?.list ? json(200, { ok: true, at: old.at, stale: true, list: old.list }) : json(r.status === 429 ? 429 : 502, { ok: false, error: r.status === 429 ? '現在搜尋的人太多了，請過幾分鐘再試' : '酷澎搜尋暫時沒有回應，請稍後再試' });
   const { data } = await products(r), at = Date.now();
   if (st) await st.setJSON(key, { at, list: data.list }).catch(() => {});
-  return json(200, { ok: true, at, list: data.list }, data.list.length ? 'public, max-age=3600' : 'no-store', data.list.length ? true : false);
+  return json(200, { ok: true, at, list: data.list }, data.list.length ? 'public, max-age=60' : 'no-store', data.list.length ? true : false);
 }
 
 export default async (req) => {
@@ -159,5 +166,5 @@ export default async (req) => {
   }
   // 空清單不進 CDN 快取，並附上被濾掉的原因（只有數量，方便排查）
   if (r.empty) return json(200, { ok: true, at: r.at, ...r.data, empty: r.empty }, 'no-store', false);
-  return json(200, { ok: true, at: r.at, ...(r.stale ? { stale: true } : {}), ...r.data }, r.stale ? 'public, max-age=120' : 'public, max-age=300');
+  return json(200, { ok: true, at: r.at, ...(r.stale ? { stale: true } : {}), ...r.data }, 'public, max-age=60');
 };

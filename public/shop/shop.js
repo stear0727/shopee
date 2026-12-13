@@ -485,7 +485,7 @@ async function result() {
       <div class="open"><button class="link" type="button" data-open="${esc(c.x.id)}">看詳情</button></div></div></li>`).join('')}</ul>
     <div class="q-actions">
       <button class="btn" type="button" data-see-all>看全部推薦商品</button>
-      ${r.persona ? '<button class="btn go" type="button" data-share>分享我的番茄人格</button>' : ''}
+      ${r.persona ? `<button class="btn go" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的番茄人格'}</button>` : ''}
       <button class="btn ghost" type="button" data-replay="${game.mode}">再玩一次</button>
       <button class="link" type="button" data-restart>換個玩法</button>
     </div></div>`, 1);
@@ -555,29 +555,36 @@ async function personaImage(p, url) {
   x.font = `500 30px ${FONT}`; x.fillText('打開網址，20 秒測出你的番茄人格', 540, 1290);
   return new Promise((ok) => c.toBlob(ok, 'image/png'));
 }
-let shareUrl = '';
+// 電腦（滑鼠操作）：直接存成圖片；手機：用系統分享（圖片＋含連結的文字），不支援時也改成存圖片
+const isDesktop = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+function saveImage(blob) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = `tomatopick-${nick || '我'}的番茄人格.png`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
 async function share(btn) {
   const p = lastResult?.persona; if (!p) return;
   const url = `${location.origin}/shop/?play=quiz`, text = `${nick ? `我（${nick}）` : '我'}今天是「${p.n}」${p.ic}！你是哪一種番茄？來玩玩看 👉 ${url}`;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = '產生分享圖中…';
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '產生圖片中…';
   try {
     const blob = await personaImage(p, url);
     if (!blob) throw new Error();
-    const file = new File([blob], 'tomatopick-番茄人格.png', { type: 'image/png' });
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Tomatopick 番茄人格測驗', text }); return; }
-      catch (e) { if (e.name === 'AbortError') return; }   // 客人自己取消就不再跳預覽
+    if (!isDesktop()) {
+      const file = new File([blob], 'tomatopick-番茄人格.png', { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: 'Tomatopick 番茄人格測驗', text }); return; }
+        catch (e) { if (e.name === 'AbortError') return; }   // 客人自己取消
+      }
     }
-    if (shareUrl) URL.revokeObjectURL(shareUrl);
-    shareUrl = URL.createObjectURL(blob);
-    $('#shareImgBox').innerHTML = `<img class="share-img" id="shareImg" src="${shareUrl}" alt="番茄人格分享圖" width="1080" height="1350">`;
-    $('#shareDl').href = shareUrl;
-    $('#shareText').textContent = text;
-    $('#shareCopy').textContent = '複製文字和連結';
-    $('#shareDlg').showModal();
+    saveImage(blob);
+    btn.textContent = '圖片已存好';
+    setTimeout(() => { btn.textContent = label; }, 2500);
+    return;
   } catch {
-    try { await navigator.clipboard.writeText(text); btn.textContent = '已複製分享文字'; return; } catch {}
-  } finally { btn.disabled = false; if (btn.textContent === '產生分享圖中…') btn.textContent = label; }
+    btn.textContent = '圖片產生失敗，再按一次';
+    setTimeout(() => { btn.textContent = label; }, 2500);
+  } finally { btn.disabled = false; }
 }
 
 /* ---------- 事件 ---------- */
@@ -597,7 +604,6 @@ document.addEventListener('click', (e) => {
   if (d.swipe) { swipe(d.swipe === '1'); return; }
   if (d.replay) { start(d.replay); return; }
   if ('share' in d) { share(b); return; }
-  if (b.id === 'shareCopy') { navigator.clipboard?.writeText($('#shareText').textContent).then(() => { b.textContent = '已複製，貼給朋友吧'; }).catch(() => {}); return; }
   if ('back' in d) { game.step = Math.max(0, game.step - 1); game.a.length = game.step; if (game.mode === 'quiz') askQuiz(-1); else askSwipe(true); return; }
   if ('skip' in d) { if ($('#gameDlg').open) $('#gameDlg').close(); else $('.belt-sec').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
   if ('restart' in d) { chooser(-1).then(focusStage); return; }
