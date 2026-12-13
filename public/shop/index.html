@@ -23,7 +23,6 @@
     <input id="q" type="search" placeholder="搜尋商品，例如：保鮮盒、洗髮精" autocomplete="off" maxlength="40">
     <button type="submit">搜尋</button>
   </form>
-  <button class="bag-btn" id="bagBtn" type="button" aria-haspopup="dialog">購物清單<span class="bag-n" id="bagN">0</span></button>
 </header>
 
 <main>
@@ -52,7 +51,15 @@
 
   <section class="events" aria-labelledby="evTitle" hidden>
     <div class="ev-head"><h2 id="evTitle">酷澎熱門活動</h2><p>點活動看商品，或直接到酷澎逛完整活動。</p></div>
-    <ul class="ev-list" id="evList"></ul>
+    <div class="ev-car" id="evCar" aria-roledescription="輪播" aria-label="酷澎熱門活動">
+      <ul class="ev-track" id="evList"></ul>
+    </div>
+    <div class="ev-ctl">
+      <button class="ev-arrow" type="button" id="evPrev" aria-label="上一個活動">◀</button>
+      <div class="ev-dots" id="evDots"></div>
+      <button class="ev-arrow" type="button" id="evNext" aria-label="下一個活動">▶</button>
+      <button class="ev-pause" type="button" id="evPause" aria-pressed="false">暫停輪播</button>
+    </div>
   </section>
 
   <nav class="cats" aria-label="商品分類">
@@ -89,14 +96,5 @@
   <div class="drawer-in" id="detailIn"></div>
 </dialog>
 
-<dialog class="drawer" id="bag" aria-labelledby="bagTitle">
-  <div class="drawer-in">
-    <div class="drawer-top"><h2 id="bagTitle">購物清單</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
-    <p class="bag-note">清單只存在這台裝置上。商品都在酷澎出貨，在酷澎結帳。</p>
-    <ul class="bag-list" id="bagList"></ul>
-    <p class="bag-sum" id="bagSum"></p>
-    <div class="bag-run" id="bagRun"></div>
-  </div>
-</dialog>
 </body>
 </html>

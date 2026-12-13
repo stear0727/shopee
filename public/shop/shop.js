@@ -87,81 +87,35 @@ function swap(fn) {
   else fn();
 }
 
-/* ---------- 購物清單 ---------- */
-const BAG_KEY = 'tp_shop_bag';
-let bag = (() => { try { const v = JSON.parse(localStorage.getItem(BAG_KEY) || '[]'); return Array.isArray(v) ? v.slice(0, 100) : []; } catch { return []; } })();
-const inBag = (id) => bag.some((b) => b.id === id);
-function saveBag() {
-  try { localStorage.setItem(BAG_KEY, JSON.stringify(bag)); } catch {}
-  $('#bagN').textContent = bag.length;
-  document.querySelectorAll('[data-add]').forEach((b) => {
-    const on = inBag(b.dataset.add);
-    b.setAttribute('aria-pressed', on);
-    if (b.classList.contains('add')) { b.textContent = on ? '✓' : '+'; b.setAttribute('aria-label', `${on ? '移出' : '加入'}購物清單：${b.dataset.name || ''}`); }
-    else b.textContent = on ? '已在購物清單' : '加入購物清單';
-  });
-}
-function toggleBag(id, fromImg) {
-  const x = byId.get(id) || bag.find((b) => b.id === id); if (!x) return;
-  if (inBag(id)) bag = bag.filter((b) => b.id !== id);
-  else {
-    bag.unshift({ id: x.id, name: x.name, price: x.price, img: x.img, url: x.url, rocket: x.rocket, free: x.free, first: x.first, m: x.m });
-    if (fromImg) fly(fromImg);
-  }
-  saveBag();
-  if ($('#bag').open) renderBag();
-}
-// 加入清單：商品圖飛進右上角的購物清單
-function fly(img) {
-  if (reduce.matches || !img?.getBoundingClientRect) return;
-  const a = img.getBoundingClientRect(), b = $('#bagBtn').getBoundingClientRect();
-  if (!a.width) return;
-  const f = document.createElement('img'); f.className = 'fly'; f.src = img.src; f.alt = '';
-  f.style.left = `${a.left + a.width / 2 - 35}px`; f.style.top = `${a.top + a.height / 2 - 35}px`;
-  document.body.append(f);
-  const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
-  f.animate([
-    { transform: 'translate(0,0) scale(1)', opacity: 1 },
-    { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 80}px) scale(.8)`, opacity: 1, offset: 0.5 },
-    { transform: `translate(${dx}px, ${dy}px) scale(.2)`, opacity: 0.3 },
-  ], { duration: 650, easing: 'cubic-bezier(.4,0,.6,1)' }).finished.then(() => {
-    f.remove();
-    $('#bagBtn').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300 });
-  });
-}
-// 一次買齊：酷澎沒辦法從外部直接放進購物車，瀏覽器也會擋一次開很多分頁，
-// 所以依序開啟每件商品（每次都是使用者點的連結），客人在酷澎加入購物車後回來按下一件，最後在酷澎一次結帳。
-const opened = new Set();   // 這次已開過的商品（只在這個分頁記住）
-function renderBag() {
-  const ul = $('#bagList'), run = $('#bagRun');
-  if (!bag.length) { ul.innerHTML = '<li class="msg">清單是空的。看到喜歡的商品，按「+」先存起來。</li>'; $('#bagSum').textContent = ''; run.innerHTML = ''; return; }
-  ul.innerHTML = bag.map((x) => `<li class="bag-item${opened.has(x.id) ? ' done' : ''}"><img src="${esc(x.img)}" alt="" loading="lazy">
-    <div><p class="name">${opened.has(x.id) ? '<span class="ok">✓ 已開啟</span>' : ''}${esc(x.name)}</p>${cheapHtml('sm')}
-    <div class="bag-row">${priceHtml(x)}<button type="button" data-rm="${esc(x.id)}">移除</button><a href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener" data-opened="${esc(x.id)}">單買這件</a></div></div></li>`).join('');
-  const sum = bag.reduce((s, x) => s + (x.price || 0), 0);
-  $('#bagSum').textContent = `共 ${bag.length} 件，合計約 $${money(sum)}（以酷澎結帳金額為準）`;
-  const next = bag.find((x) => !opened.has(x.id)), n = bag.filter((x) => opened.has(x.id)).length;
-  run.innerHTML = next
-    ? `<h3>一次買齊 ${bag.length} 件</h3>
-       <ol class="how"><li>按下面的按鈕開啟商品，在酷澎按「加入購物車」</li><li>回到這裡按下一件，直到全部加完</li><li>在酷澎購物車一次結帳</li></ol>
-       <a class="btn go buyall" href="${esc(next.url)}" target="_blank" rel="sponsored nofollow noopener" data-opened="${esc(next.id)}">${n ? `開啟下一件（${n + 1}/${bag.length}）` : `開始一次買齊（1/${bag.length}）`}</a>
-       <p class="run-name">${esc(next.name)}</p>`
-    : `<h3>全部 ${bag.length} 件都開過了</h3><p class="run-name">確認每件都加入酷澎購物車後，到酷澎購物車一次結帳就完成了。</p>
-       <button class="link" type="button" data-rerun>重新從第一件開始</button>`;
+/* ---------- 商品詳情 ---------- */
+// AI 商品介紹：伺服器每件只產生一次；拿不到就把這一區收起來
+const intros = new Map();
+async function showIntro(x) {
+  const box = () => ($('#detail').dataset.id === x.id ? $('#dIntro') : null);
+  try {
+    if (!intros.has(x.id)) {
+      intros.set(x.id, fetch(`/api/shop?m=intro&id=${encodeURIComponent(x.id)}&from=${encodeURIComponent(x.m)}`)
+        .then((r) => r.json()).then((j) => { if (!j?.ok || !j.text) throw new Error(); return j.text; })
+        .catch((e) => { intros.delete(x.id); throw e; }));
+    }
+    const text = await intros.get(x.id), el = box();
+    if (el) el.innerHTML = `<h3>商品介紹</h3><p>${esc(text)}</p><p class="d-note">由 AI 依商品名稱整理，規格、內容與價格以酷澎商品頁為準。</p>`;
+  } catch { const el = box(); if (el) el.hidden = true; }
 }
 
-/* ---------- 商品詳情 ---------- */
 async function openDetail(id) {
-  const x = byId.get(id) || bag.find((b) => b.id === id); if (!x) return;
+  const x = byId.get(id); if (!x) return;
   const d = $('#detail');
   $('#detailIn').innerHTML = `<div class="drawer-top"><span class="d-cat">${esc(nameOf(x.m) || x.cat || '')}${x.rank && BEST_IDS.has(x.m) ? `熱銷第 ${x.rank} 名` : x.m[0] === 'h' ? ` 熱門分類第 ${x.rank} 名` : ''}</span><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
     <img class="d-img" src="${esc(x.img)}" alt="">
     <h2 class="d-name" id="dName">${esc(x.name)}</h2>
     <div class="d-pr">${priceHtml(x, 'd-price')}${cheapHtml()}</div>
     ${tagsHtml(x)}
-    <div class="d-act">${goLink(x)}<button class="btn ghost" type="button" data-add="${esc(x.id)}" aria-pressed="false">加入購物清單</button></div>
+    <div class="d-act">${goLink(x)}</div>
+    <section class="d-intro" id="dIntro"><h3>商品介紹</h3><p class="loading">正在整理介紹…</p></section>
     <div class="d-more" id="dMore"></div>`;
-  saveBag();
+  d.dataset.id = x.id;
+  showIntro(x);
   if (!d.open) d.showModal();
   d.scrollTop = 0;
   try {
@@ -175,9 +129,11 @@ async function openDetail(id) {
 const view = { src: ['gold'], title: '每日特價', q: '', budget: null, rocket: false, sort: 'rank' };
 function catsBar() {
   const btn = (id, n) => `<button class="cat" type="button" data-cat="${id}" aria-pressed="${!view.q && view.src.length === 1 && view.src[0] === id}">${esc(n)}</button>`;
-  $('#cats').innerHTML = btn('gold', '每日特價')
-    + `<span class="cat-g">熱銷排行</span>${CATS.slice(1).map(([id, n]) => btn(id, n)).join('')}`
-    + (meta.hotcats.length ? `<span class="cat-g">熱門分類</span>${meta.hotcats.slice(0, 12).map((c) => btn('h' + c.id, c.name)).join('')}` : '');
+  // 分組各一列：電腦上自動換行全部看得到，手機上每列各自左右滑
+  const row = (label, html) => `<div class="cat-row" role="group" aria-label="${label}"><span class="cat-g" aria-hidden="true">${label}</span><div class="cat-pills">${html}</div></div>`;
+  $('#cats').innerHTML = row('特價', btn('gold', '每日特價'))
+    + row('熱銷排行', CATS.slice(1).map(([id, n]) => btn(id, n)).join(''))
+    + (meta.hotcats.length ? row('熱門分類', meta.hotcats.slice(0, 20).map((c) => btn('h' + c.id, c.name)).join('')) : '');
 }
 function chips() {
   const c = [];
@@ -191,7 +147,7 @@ const cardHtml = (x) => `<li class="card">
   <img src="${esc(x.img)}" alt="" loading="lazy" width="256" height="256">
   <p class="name">${esc(x.name)}</p>
   ${tagsHtml(x)}
-  <div class="card-foot">${priceHtml(x)}<button class="add" type="button" data-add="${esc(x.id)}" data-name="${esc(x.name.slice(0, 40))}" aria-pressed="false">+</button></div>
+  <div class="card-foot">${priceHtml(x)}<a class="add" href="${esc(x.url)}" target="_blank" rel="sponsored nofollow noopener" aria-label="到酷澎買：${esc(x.name.slice(0, 60))}（開新分頁）">+</a></div>
 </li>`;
 let gridTicket = 0;
 async function renderGrid(scroll) {
@@ -223,7 +179,6 @@ async function renderGrid(scroll) {
     $('#listN').textContent = `${list.length} 件`;
     grid.innerHTML = list.length ? list.map(cardHtml).join('')
       : `<li class="msg">${view.q ? `所有分類裡都沒有「${esc(view.q)}」。換個說法，或拿掉一些條件再找一次。` : '沒有符合條件的商品。拿掉一些條件再看看。'}</li>`;
-    saveBag();
   });
   if (scroll) $('.shop').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' });
   syncUrl();
@@ -250,22 +205,62 @@ async function renderBelt() {
 }
 
 /* ---------- 酷澎熱門活動 ---------- */
+// 輪播：一次一個活動，每 5 秒換下一個；滑鼠移上去、鍵盤選到、按暫停或系統設定減少動態時不自動換
+const car = { i: 0, n: 0, timer: 0, hold: false, paused: false };
+function carGo(i, user) {
+  if (!car.n) return;
+  car.i = (i + car.n) % car.n;
+  $('#evList').style.transform = `translateX(${-car.i * 100}%)`;
+  [...$('#evList').children].forEach((li, k) => { li.inert = k !== car.i; li.setAttribute('aria-label', `第 ${k + 1} 個，共 ${car.n} 個`); });
+  [...$('#evDots').children].forEach((d, k) => d.setAttribute('aria-current', k === car.i));
+  if (user) carTick();
+}
+function carTick() {
+  clearInterval(car.timer);
+  if (car.n > 1 && !car.paused && !car.hold && !reduce.matches) car.timer = setInterval(() => { if (!document.hidden) carGo(car.i + 1); }, 5000);
+}
 async function renderEvents() {
   const sec = $('.events'), ul = $('#evList');
   try {
     const evs = await loadMeta('events');
     if (!evs.length) { sec.hidden = true; return; }
-    ul.innerHTML = evs.map((e) => `<li class="ev">
+    ul.innerHTML = evs.map((e, k) => `<li class="ev t${k % 3}" aria-roledescription="投影片">
       <button class="ev-open" type="button" data-ev="${esc(e.id)}">
-        ${e.banner ? `<img src="${esc(e.banner)}" alt="" loading="lazy">` : `<span class="ev-noimg" aria-hidden="true">🎉</span>`}
-        <span class="ev-name">${esc(e.name)}</span>
-        <span class="ev-meta">${[e.end ? `到 ${mmdd(e.end)}` : '', e.count ? `${money(e.count)} 件商品` : ''].filter(Boolean).join('，')}</span>
+        <span class="ev-pic">${e.banner ? `<img src="${esc(e.banner)}" alt="" loading="lazy">` : `<span class="ev-noimg" aria-hidden="true">🎉</span>`}</span>
+        <span class="ev-txt">
+          <span class="ev-name">${esc(e.name)}</span>
+          <span class="ev-meta">${[e.end && e.end < '2040' ? `活動到 ${mmdd(e.end)}` : '', e.count ? `${money(e.count)} 件商品` : ''].filter(Boolean).join('，')}</span>
+          <span class="ev-see">看活動商品</span>
+        </span>
       </button>
       ${goLink(e, '到酷澎逛活動', 'ev-go')}
     </li>`).join('');
+    car.n = evs.length;
+    $('#evDots').innerHTML = evs.map((e, k) => `<button type="button" data-dot="${k}" aria-label="第 ${k + 1} 個活動：${esc(e.name)}"></button>`).join('');
+    $('.ev-ctl').hidden = car.n < 2;
     sec.hidden = false;
+    carGo(0); carTick();
   } catch { sec.hidden = true; }
 }
+(() => {
+  const c = $('#evCar');
+  $('#evPrev').addEventListener('click', () => carGo(car.i - 1, true));
+  $('#evNext').addEventListener('click', () => carGo(car.i + 1, true));
+  $('#evDots').addEventListener('click', (e) => { const d = e.target.closest('[data-dot]'); if (d) carGo(Number(d.dataset.dot), true); });
+  $('#evPause').addEventListener('click', (e) => {
+    car.paused = !car.paused; e.currentTarget.setAttribute('aria-pressed', car.paused); e.currentTarget.textContent = car.paused ? '繼續輪播' : '暫停輪播'; carTick();
+  });
+  const hold = (v) => { car.hold = v; carTick(); };
+  c.addEventListener('mouseenter', () => hold(true)); c.addEventListener('mouseleave', () => hold(false));
+  c.addEventListener('focusin', () => hold(true)); c.addEventListener('focusout', () => hold(false));
+  // 手機左右滑
+  let x0 = null;
+  c.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+  let swiped = false;
+  c.addEventListener('pointerup', (e) => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) { swiped = true; carGo(car.i + (dx < 0 ? 1 : -1), true); } });
+  // 滑動後緊接著的那一下點擊不算（避免滑一下就開了活動）
+  c.addEventListener('click', (e) => { if (swiped) { swiped = false; e.preventDefault(); e.stopPropagation(); } }, true);
+})();
 
 /* ---------- 幫你挑 ---------- */
 const Q = [
@@ -385,10 +380,6 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.open) { openDetail(d.open); return; }
-  if (d.add) { const img = b.closest('.card, .drawer-in')?.querySelector('img'); toggleBag(d.add, img); return; }
-  if (d.rm) { toggleBag(d.rm); return; }
-  if (d.opened) { opened.add(d.opened); setTimeout(renderBag, 0); return; }
-  if ('rerun' in d) { opened.clear(); renderBag(); return; }
   if ('close' in d) { b.closest('dialog')?.close(); return; }
   if (d.cat) { view.q = ''; $('#q').value = ''; view.src = [d.cat]; view.title = titleOf(d.cat); view.budget = null; renderGrid(false); return; }
   if (d.ev) { view.q = ''; $('#q').value = ''; view.src = ['e' + d.ev]; view.title = titleOf('e' + d.ev); view.budget = null; renderGrid(true); return; }
@@ -404,7 +395,6 @@ document.addEventListener('click', (e) => {
 });
 // 點抽屜外的暗色背景關閉
 document.querySelectorAll('dialog').forEach((dl) => dl.addEventListener('click', (e) => { if (e.target === dl) dl.close(); }));
-$('#bagBtn').addEventListener('click', () => { renderBag(); $('#bag').showModal(); });
 $('#searchForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = $('#q').value.trim().slice(0, 40);
@@ -417,14 +407,13 @@ $('#beltPause').addEventListener('click', (e) => {
   const on = $('#belt').classList.toggle('paused');
   e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = on ? '繼續轉台' : '暫停轉台';
 });
-window.addEventListener('storage', (e) => { if (e.key === BAG_KEY) { try { bag = JSON.parse(e.newValue || '[]'); } catch { bag = []; } saveBag(); } });
 
 /* ---------- 開始 ---------- */
 (function init() {
   const u = new URL(location.href), c = u.searchParams.get('c'), q = (u.searchParams.get('q') || '').trim().slice(0, 40);
   if (q) { view.q = q; $('#q').value = q; }
   else if (c && M_RE.test(c)) { view.src = [c]; view.title = titleOf(c); }
-  saveBag(); ask(0); renderBelt(); renderEvents();
+  ask(0); renderBelt(); renderEvents();
   // 熱門分類、活動的名稱要等清單回來；網址指定的是它們時先等一下再畫商品牆
   const hc = loadMeta('hotcats').then(() => catsBar()).catch(() => {});
   const wait = c && c[0] === 'h' ? hc : c && c[0] === 'e' ? loadMeta('events').catch(() => {}) : null;

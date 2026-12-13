@@ -3,6 +3,7 @@
 //   GET /api/shop?m=1001…1015   各大類熱銷排行
 //   GET /api/shop?m=hotcats     熱門分類（即時排名）     m=h<分類ID>  該熱門分類的商品
 //   GET /api/shop?m=events      酷澎熱門活動（附活動分潤連結）  m=e<活動ID>  該活動的商品
+//   GET /api/shop?m=intro&id=<商品ID>&from=<清單>  AI 商品介紹（商品必須在該清單裡；每件只產生一次，存 30 天）
 // 熱門分類與活動的 ID 必須在目前的清單裡，避免被拿來任意呼叫酷澎。
 // 結果存進 Netlify Blobs 一小時（不論多少人逛，每份清單每小時最多呼叫酷澎一次）；酷澎暫時失敗時沿用舊資料。
 // 只回傳公開欄位；連結都是用站長金鑰產生的夥伴連結，且只允許酷澎網域。
@@ -119,9 +120,59 @@ async function get(st, m) {
   return { at, data: res.data };
 }
 
+/* ---------- AI 商品介紹（Gemini） ---------- */
+const INTRO_TTL = 30 * 864e5;
+const INTRO_MODELS = () => [...new Set([process.env.GEMINI_MODEL, ...(process.env.GEMINI_FALLBACK_MODELS || '').split(','), 'gemini-3-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest']
+  .map((m) => (m || '').trim()).filter(Boolean))];
+const introPrompt = (x) => `你是台灣購物網站的小編。根據下面的商品名稱與分類，用台灣繁體中文寫一段 2 到 3 句、約 80 到 120 字的商品介紹，說明這是什麼、適合誰、在什麼情境使用。
+規則：
+- 只能根據商品名稱與分類寫，不要捏造名稱裡沒有的規格、數字、成分、材質、功效、認證、產地或保證。
+- 不要提價格、折扣、優惠或「最便宜」。
+- 不要使用醫療、療效、保證有效等用語。
+- 只輸出介紹本文，不要標題、引號、表情符號、條列或 Markdown。
+商品名稱：${x.name}
+分類：${x.cat || '未提供'}`;
+const cleanIntro = (t) => String(t || '').replace(/[*#`>_~]/g, '').replace(/^["「『]|["」』]$/g, '').replace(/\s*\n+\s*/g, '').trim().slice(0, 220);
+async function gemini(prompt) {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  if (!key) return { status: 503, error: '沒有設定 AI' };
+  const deadline = Date.now() + 20000;
+  for (const m of INTRO_MODELS()) {
+    const left = deadline - Date.now(); if (left < 1500) break;
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), Math.min(left, 12000));
+    try {
+      const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.6, maxOutputTokens: 400, ...(/^gemini-3/.test(m) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) } };
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 200) {
+        const text = cleanIntro((j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''));
+        if (text.length >= 20) return { text };
+        continue;
+      }
+      if (r.status === 403 || (r.status === 400 && /api key/i.test(j.error?.message || ''))) return { status: 503, error: 'AI 金鑰無效' };
+    } catch {} finally { clearTimeout(t); }
+  }
+  return { status: 502, error: '介紹暫時產生不出來' };
+}
+async function intro(st, url) {
+  const id = pid(url.searchParams.get('id')), from = String(url.searchParams.get('from') || '');
+  if (!id || !/^(gold|\d{4}|[he]\d{1,12})$/.test(from)) return json(400, { ok: false, error: '參數不合法' });
+  try { const c = st && (await st.get(`i/${id}`, { type: 'json' })); if (c?.text && Date.now() - c.at < INTRO_TTL) return json(200, { ok: true, text: c.text }, 'public, max-age=86400'); } catch {}
+  // 只替目前清單裡的商品產生（避免被拿來任意呼叫 AI）
+  const l = await get(st, from), x = l.data?.list?.find((p) => p.id === id);
+  if (!x) return json(404, { ok: false, error: '找不到這件商品' });
+  const r = await gemini(introPrompt(x));
+  if (!r.text) return json(r.status || 502, { ok: false, error: r.error });
+  if (st) { try { await st.setJSON(`i/${id}`, { text: r.text, at: Date.now() }); } catch {} }
+  return json(200, { ok: true, text: r.text }, 'public, max-age=86400');
+}
+
 export default async (req) => {
   if (req.method !== 'GET') return json(405, { ok: false, error: 'Method not allowed' });
-  const m = new URL(req.url).searchParams.get('m') || 'gold';
+  const url = new URL(req.url), m = url.searchParams.get('m') || 'gold';
+  if (m === 'intro') { let s0 = null; try { s0 = getStore({ name: 'shoopee-shop' }); } catch {} return intro(s0, url); }
   if (!/^(gold|hotcats|events|\d{4}|[he]\d{1,12})$/.test(m)) return json(400, { ok: false, error: '沒有這個分類' });
   let st = null;
   try { st = getStore({ name: 'shoopee-shop' }); } catch {}
