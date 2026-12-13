@@ -352,12 +352,13 @@ document.addEventListener('submit', (e) => {
   if (nickNext) start(nickNext, false); else chooser(1).then(focusStage);
 });
 // 先選玩法，選好後還沒有暱稱才問暱稱
-function chooser(dir = 0) {
+// rec：從分享連結進來時，朋友玩過的那款標「朋友玩過」
+function chooser(dir = 0, rec = '') {
   game.mode = ''; game.step = 0; game.a = []; tomato();
   return stageSwap(`<div class="q"><h3 tabindex="-1">選一個玩法</h3>
     <div class="modes">
-      <button class="mode" type="button" data-mode="quiz"><i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
-      <button class="mode" type="button" data-mode="swipe"><i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
+      <button class="mode${rec === 'quiz' ? ' rec' : ''}" type="button" data-mode="quiz">${rec === 'quiz' ? '<em class="rec-tag">朋友玩過</em>' : ''}<i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
+      <button class="mode${rec === 'swipe' ? ' rec' : ''}" type="button" data-mode="swipe">${rec === 'swipe' ? '<em class="rec-tag">朋友玩過</em>' : ''}<i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
     </div>
     <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
@@ -658,7 +659,7 @@ $('#beltPause').addEventListener('click', (e) => {
   if (q) { view.q = q; $('#q').value = q; }
   else if (c && M_RE.test(c)) { view.src = [c]; view.title = titleOf(c); }
   const play = u.searchParams.get('play');
-  if (play === 'quiz' || play === 'swipe') { start(play); $('.guide').scrollIntoView(); } else chooser(0);
+  if (play === 'quiz' || play === 'swipe') { chooser(0, play); $('.guide').scrollIntoView(); } else chooser(0);
   // 第一次來、而且不是從分類／搜尋／分享連結進來：稍等一下跳出遊戲視窗（每台裝置只跳一次）
   let seen = false; try { seen = !!localStorage.getItem(GAME_SEEN); } catch {}
   if (!seen && !play && !c && !q) setTimeout(() => { if (!document.querySelector('dialog[open]')) openGameDlg(); }, 1200);
