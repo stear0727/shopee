@@ -13,19 +13,36 @@ const CATS = new Set(['gold', ...Array.from({ length: 15 }, (_, k) => String(100
 const CP_HOST = /(^|\.)coupang\.com$|^coupa\.ng$/i;
 const CP_IMG = /(^|\.)(coupangcdn\.com|coupang\.com)$/i;
 
-const json = (status, obj, cache = 'no-store') => new Response(JSON.stringify(obj), {
+const json = (status, obj, cache = 'no-store', cdn = true) => new Response(JSON.stringify(obj), {
   status,
-  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, ...(status === 200 ? { 'Netlify-CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600' } : {}) },
+  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, ...(status === 200 && cdn ? { 'Netlify-CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600' } : {}) },
 });
-const okUrl = (u, re) => { try { const x = new URL(String(u)); return x.protocol === 'https:' && re.test(x.hostname) ? x.href.slice(0, 1500) : ''; } catch { return ''; } };
+// 圖片網址可能是 //… 或 http://…：一律補成 https
+const fixProto = (u) => { const v = String(u ?? '').trim(); return v.startsWith('//') ? 'https:' + v : v.replace(/^http:\/\//i, 'https://'); };
+const okUrl = (u, re) => { try { const x = new URL(fixProto(u)); return x.protocol === 'https:' && re.test(x.hostname) ? x.href.slice(0, 1500) : ''; } catch { return ''; } };
 const num = (v) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x) : 0; };
 const txt = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
+const pid = (v) => (/^\d{1,18}$/.test(String(v ?? '')) ? String(v) : '');
 
 function prod(p) {
-  const url = okUrl(p.productUrl, CP_HOST), img = okUrl(p.productImage, CP_IMG), name = txt(p.productName, 160);
-  if (!url || !img || !name) return null;
+  const id = pid(p.productId), img = okUrl(p.productImage, CP_IMG), name = txt(p.productName, 160);
+  if (!id || !img || !name) return { why: !id ? 'noId' : !img ? 'noImg' : 'noName' };
   const price = num(p.productPrice), first = num(p.firstPurchasePrice);
-  return { id: txt(p.productId, 20), name, price, first: first && first < price ? first : 0, img, url, cat: txt(p.categoryName, 30), rocket: !!p.isRocket, free: !!p.isFreeShipping };
+  return { id, name, price, first: first && first < price ? first : 0, img, url: okUrl(p.productUrl, CP_HOST), cat: txt(p.categoryName, 30), rocket: !!p.isRocket, free: !!p.isFreeShipping };
+}
+// 沒有追蹤網址的商品：用 /deeplink 換成夥伴短網址（一次最多 20 個）
+async function fillLinks(list) {
+  const need = list.filter((x) => !x.url);
+  for (let k = 0; k < need.length; k += 20) {
+    const part = need.slice(k, k + 20);
+    const r = await cpCall('POST', '/deeplink', '', { coupangUrls: part.map((x) => `https://www.tw.coupang.com/products/${x.id}`) });
+    if (!r.ok || !Array.isArray(r.data)) continue;
+    for (const d of r.data) {
+      const m = String(d?.originalUrl || '').match(/products\/(\d+)/), x = m && part.find((y) => y.id === m[1]);
+      if (x) x.url = okUrl(d.shortenUrl, CP_HOST) || okUrl(d.landingUrl, CP_HOST);
+    }
+  }
+  return list.filter((x) => x.url);
 }
 
 export default async (req) => {
@@ -44,13 +61,20 @@ export default async (req) => {
     if (old?.list?.length) return json(200, { ok: true, at: old.at, stale: true, list: old.list }, 'public, max-age=120');
     return json(r.status === 503 ? 503 : 502, { ok: false, error: r.status === 503 ? '商店還沒設定好，請稍後再來' : '商品暫時讀不到，請稍後再試' });
   }
-  const seen = new Set(), list = [];
-  for (const p of Array.isArray(r.data) ? r.data : []) {
-    const x = prod(p);
-    if (x && !seen.has(x.id)) { seen.add(x.id); list.push(x); }
+  const raw = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.productData) ? r.data.productData : [];
+  const seen = new Set(), why = {};
+  let list = [];
+  for (const p of raw) {
+    const x = prod(p || {});
+    if (x.why) { why[x.why] = (why[x.why] || 0) + 1; continue; }
+    if (!seen.has(x.id)) { seen.add(x.id); list.push(x); }
     if (list.length >= 40) break;
   }
+  const noUrl = list.filter((x) => !x.url).length;
+  list = await fillLinks(list);
   const at = Date.now();
-  if (st && list.length) { try { await st.setJSON(`m/${m}`, { at, list }); } catch {} }
+  // 空清單不快取，並附上被濾掉的原因（只有數量，方便排查）
+  if (!list.length) return json(200, { ok: true, at, list, empty: { raw: raw.length, type: Array.isArray(r.data) ? 'array' : typeof r.data, ...why, noUrl } }, 'no-store', false);
+  if (st) { try { await st.setJSON(`m/${m}`, { at, list }); } catch {} }
   return json(200, { ok: true, at, list }, 'public, max-age=300');
 };
