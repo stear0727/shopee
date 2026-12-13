@@ -341,7 +341,7 @@ function askName(next = '', dir = 1) {
     <p class="nick-err" id="nickErr" aria-live="polite"></p>
     <p class="nick-hint">最多 12 個字。暱稱只存在這台裝置，會出現在你的結果和分享圖上。</p>
     <div class="q-foot"><button class="link" type="button" data-restart>${nickNext ? '換個玩法' : '回到選玩法'}</button><button class="link" type="button" data-skip>不用了，我自己逛</button></div></form>`, dir)
-    .then(() => $('#nickIn')?.focus({ preventScroll: true }));
+    .then(() => { const i = $('#nickIn'); if (i) { i.focus({ preventScroll: true }); i.select(); } });   // 有上次的暱稱就整段選取，換人玩直接打字蓋掉
 }
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'nickForm') return;
@@ -349,20 +349,21 @@ document.addEventListener('submit', (e) => {
   const v = cleanNick($('#nickIn').value);
   if (!v) { $('#nickErr').textContent = '請先輸入暱稱，再開始玩。'; $('#nickIn').focus(); return; }
   nick = v; try { localStorage.setItem(NICK_KEY, v); } catch {}
-  if (nickNext) start(nickNext); else chooser(1).then(focusStage);
+  if (nickNext) start(nickNext, false); else chooser(1).then(focusStage);
 });
 // 先選玩法，選好後還沒有暱稱才問暱稱
 function chooser(dir = 0) {
   game.mode = ''; game.step = 0; game.a = []; tomato();
-  return stageSwap(`<div class="q"><h3 tabindex="-1">${nick ? `嗨，${esc(nick)}！選一個玩法` : '選一個玩法'}</h3>
+  return stageSwap(`<div class="q"><h3 tabindex="-1">選一個玩法</h3>
     <div class="modes">
       <button class="mode" type="button" data-mode="quiz"><i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
       <button class="mode" type="button" data-mode="swipe"><i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
     </div>
-    <div class="q-foot">${nick ? '<button class="link" type="button" data-rename>改暱稱</button>' : '<span></span>'}<button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
+    <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
-async function start(mode) {
-  if (!nick) { await askName(mode); return; }
+// 每次從選玩法（或分享連結）開始都先問暱稱（同一台裝置可能換人玩；上次的暱稱會先填好）；「再玩一次」不再問
+async function start(mode, ask = true) {
+  if (ask || !nick) { await askName(mode); return; }
   game.mode = mode; game.step = 0; game.a = []; warm();
   if (mode === 'quiz') await askQuiz(1); else await askSwipe(true);
   focusStage();
@@ -626,10 +627,9 @@ document.addEventListener('click', (e) => {
   if (d.clear === 'budget') { view.budget = null; renderGrid(false); return; }
   if ('retry' in d) { renderGrid(false); renderBelt(); return; }
   if (d.mode) { start(d.mode); return; }
-  if ('rename' in d) { askName('', -1); return; }
   if (d.ans) { answer(Number(d.ans), b); return; }
   if (d.swipe) { swipe(d.swipe === '1'); return; }
-  if (d.replay) { start(d.replay); return; }
+  if (d.replay) { start(d.replay, false); return; }
   if ('share' in d) { share(b); return; }
   if ('back' in d) { game.step = Math.max(0, game.step - 1); game.a.length = game.step; if (game.mode === 'quiz') askQuiz(-1); else askSwipe(true); return; }
   if ('skip' in d) { if ($('#gameDlg').open) $('#gameDlg').close(); else $('.belt-sec').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
