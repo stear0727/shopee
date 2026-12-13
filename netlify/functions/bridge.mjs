@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 
 // /:slug＝自訂網址（例如 /噴油不再一倒就太多）；preferStatic 讓首頁與 app.js 等靜態檔案優先
 export const config = { path: ['/s/*', '/api/bridge', '/:slug'], preferStatic: true };
-const RESERVED = new Set(['api', 's', 'index', 'admin', 'netlify']);
+const RESERVED = new Set(['api', 's', 'index', 'admin', 'netlify', 'shop']);
 
 const CODE_RE = /^[A-Za-z0-9]{8}$/;
 const MAX_IMG = 1_500_000;   // 預覽圖上限（base64 解碼後）

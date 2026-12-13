@@ -1,10 +1,7 @@
 // /api/coupang — 酷澎台灣 Partners API 代理：操作白名單、伺服器端簽章（HMAC-SHA256）。
 // 金鑰只來自環境變數 COUPANG_ACCESS_KEY、COUPANG_SECRET_KEY（不回傳、不寫日誌）；有設 ACCESS_CODE 時需帶 x-access-code。
-import { createHmac } from 'node:crypto';
+import { BASE, cpKeys, cpCall } from '../lib/coupang-api.mjs';
 
-const HOST = 'https://api-gateway.tw.coupang.com';
-const BASE = '/v2/providers/affiliate_open_api/apis/openapi/v1';
-const TIMEOUT = 15000;
 // 同一個函式實例內的短暫快取，避免重複呼叫（商品 10 分鐘、報表 30 分鐘）
 const cache = new Map();
 const CACHE_MAX = 200;
@@ -50,14 +47,8 @@ function plan(op, p) {
   }
 }
 
-function auth(method, path, query, ak, sk) {
-  const dt = new Date().toISOString().replace(/[-:]|\.\d{3}/g, '').slice(2);   // yyMMddTHHmmssZ（GMT）
-  const sig = createHmac('sha256', sk).update(dt + method + path + query).digest('hex');
-  return `CEA algorithm=HmacSHA256, access-key=${ak}, signed-date=${dt}, signature=${sig}`;
-}
-
 export default async (req) => {
-  const ak = (process.env.COUPANG_ACCESS_KEY || '').trim(), sk = (process.env.COUPANG_SECRET_KEY || '').trim();
+  const { ak, sk } = cpKeys();
   const code = process.env.ACCESS_CODE;
   if (req.method === 'GET') return json(200, { ok: true, hasKey: !!(ak && sk) });
   if (req.method !== 'POST') return json(405, { ok: false, error: 'Method not allowed' });
@@ -75,27 +66,12 @@ export default async (req) => {
   const hit = cache.get(ck);
   if (hit && hit.exp > Date.now() && !p.fresh) return json(200, { ok: true, cached: true, at: hit.at, data: hit.data });
 
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), TIMEOUT);
-  try {
-    const r = await fetch(`${HOST}${path}${query ? '?' + query : ''}`, {
-      method, signal: ctl.signal,
-      headers: { Authorization: auth(method, path, query, ak, sk), 'Content-Type': 'application/json;charset=UTF-8' },
-      body: payload ? JSON.stringify(payload) : undefined,
-    });
-    const t = await r.text();
-    let j; try { j = JSON.parse(t); } catch { j = null; }
-    if (r.status === 429) return json(429, { ok: false, error: '酷澎 API 呼叫太頻繁，請稍後再試', retryAfter: 60 });
-    if (!r.ok || !j || String(j.rCode) !== '0') {
-      const msg = j?.rMessage || j?.message || `HTTP ${r.status}`;
-      return json(r.status >= 400 && r.status < 500 ? 400 : 502, { ok: false, error: `酷澎 API 回應錯誤：${String(msg).slice(0, 200)}` });
-    }
-    const at = new Date().toISOString();
-    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-    cache.set(ck, { exp: Date.now() + ttl * 1000, at, data: j.data });
-    return json(200, { ok: true, at, data: j.data });
-  } catch (e) {
-    return json(504, { ok: false, error: e.name === 'AbortError' ? '酷澎 API 連線逾時，請重試' : '無法連線到酷澎 API' });
-  } finally { clearTimeout(to); }
+  const r = await cpCall(method, sub, query, payload);
+  if (!r.ok) return json(r.status, { ok: false, error: r.error, ...(r.retryAfter ? { retryAfter: r.retryAfter } : {}) });
+  const at = new Date().toISOString();
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+  cache.set(ck, { exp: Date.now() + ttl * 1000, at, data: r.data });
+  return json(200, { ok: true, at, data: r.data });
 };
 
 export const config = { path: '/api/coupang' };

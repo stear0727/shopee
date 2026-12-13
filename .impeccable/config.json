@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "public/shop/index.html"
+        ],
+        "createdAt": "2026-12-13T11:07:34.590Z",
+        "reason": "User explicitly asked for motion; the deals belt pauses on hover/focus, has a visible pause toggle, and is static under prefers-reduced-motion. Every item also appears in the static product grid."
+      }
+    ]
+  }
+}

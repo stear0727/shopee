@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tomatopick 選物｜酷澎好物精選</title>
+<meta name="description" content="酷澎每日特價和各分類熱銷商品，一個頁面逛完。">
+<meta name="theme-color" content="#d93a26">
+<meta property="og:title" content="Tomatopick 選物｜酷澎好物精選">
+<meta property="og:description" content="酷澎每日特價和各分類熱銷商品，一個頁面逛完。">
+<meta property="og:image" content="/logo.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/shop/shop.css">
+<script src="/shop/shop.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#grid">跳到商品列表</a>
+<header class="top">
+  <a class="brand" href="/shop/"><img src="/logo-mark.png" alt="" width="34" height="34"><span>Tomatopick 選物</span></a>
+  <form class="search" id="searchForm" role="search">
+    <label class="sr" for="q">搜尋商品</label>
+    <input id="q" type="search" placeholder="搜尋商品，例如：保鮮盒、洗髮精" autocomplete="off" maxlength="40">
+    <button type="submit">搜尋</button>
+  </form>
+  <button class="bag-btn" id="bagBtn" type="button" aria-haspopup="dialog">購物清單<span class="bag-n" id="bagN">0</span></button>
+</header>
+
+<main>
+  <section class="guide" aria-labelledby="guideTitle">
+    <div class="guide-intro">
+      <div class="tomato" id="tomato" aria-hidden="true"><span class="leaf"></span></div>
+      <h1 id="guideTitle">不知道買什麼？<br><span class="nw">回答三題，</span><span class="nw">幫你挑。</span></h1>
+      <p>從酷澎正在熱賣的商品裡，挑出最符合你需求的三件。</p>
+      <ol class="steps" id="steps" aria-label="進度"><li>想買什麼</li><li>預算</li><li>多快要</li></ol>
+    </div>
+    <div class="guide-stage" id="stage" aria-live="polite"></div>
+  </section>
+
+  <section class="belt-sec" aria-labelledby="beltTitle">
+    <div class="belt-head">
+      <h2 id="beltTitle">今日特價迴轉台</h2>
+      <p>酷澎每日特價，每天更新。盤子顏色代表價格：
+        <span class="key k1">300 元以下</span><span class="key k2">300–999 元</span><span class="key k3">1,000 元以上</span>
+      </p>
+      <button class="belt-pause" id="beltPause" type="button" aria-pressed="false">暫停轉台</button>
+    </div>
+    <div class="belt" id="belt">
+      <ul class="belt-track" id="beltTrack"></ul>
+    </div>
+  </section>
+
+  <nav class="cats" aria-label="商品分類">
+    <div class="cats-row" id="cats"></div>
+  </nav>
+
+  <section class="shop" aria-labelledby="listTitle">
+    <div class="list-head">
+      <h2 id="listTitle">每日特價</h2>
+      <span class="list-n" id="listN"></span>
+      <span class="chips" id="chips"></span>
+      <div class="tools">
+        <label class="tog"><input type="checkbox" id="onlyRocket"> 只看火箭速配</label>
+        <label class="sort"><span class="sr">排序</span>
+          <select id="sort">
+            <option value="rank">熱銷優先</option>
+            <option value="asc">價格低到高</option>
+            <option value="desc">價格高到低</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <ul class="grid" id="grid" aria-live="polite"></ul>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Tomatopick 是酷澎合作夥伴推廣網站：透過本站連結購買，本站可能獲得分潤，你付的價格不變。</p>
+  <p>價格、優惠與庫存以酷澎商品頁為準。<span id="stamp"></span></p>
+</footer>
+
+<dialog class="drawer" id="detail" aria-labelledby="dName">
+  <div class="drawer-in" id="detailIn"></div>
+</dialog>
+
+<dialog class="drawer" id="bag" aria-labelledby="bagTitle">
+  <div class="drawer-in">
+    <div class="drawer-top"><h2 id="bagTitle">購物清單</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+    <p class="bag-note">清單只存在這台裝置上。結帳請到酷澎，每件商品各自前往購買。</p>
+    <ul class="bag-list" id="bagList"></ul>
+    <p class="bag-sum" id="bagSum"></p>
+  </div>
+</dialog>
+</body>
+</html>
