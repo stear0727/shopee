@@ -444,7 +444,7 @@ function analyze() {
   const tops = ranked.filter(([, v]) => v === max).map(([m]) => m);
   const persona = game.mode === 'quiz' && max ? PERSONAS.filter((p) => p.m.some((m) => tops.includes(m)))
     .map((p) => ({ p, v: p.m.reduce((s, m) => s + (w[m] || 0), 0) })).sort((a, b) => b.v - a.v)[0]?.p || null : null;
-  return { w, why, speed, cats: cats.length ? cats : ['gold'], persona, keys: game.mode === 'swipe' ? picks.map((c) => c.k) : [] };
+  return { w, why, speed, cats: cats.length ? cats : ['gold'], persona, keys: game.mode === 'swipe' ? picks.map((c) => c.k) : [], icons: game.mode === 'swipe' ? picks.map((c) => c.ic) : [] };
 }
 function pickThree(items, r) {
   const scored = items.map((x) => {
@@ -475,7 +475,7 @@ async function result() {
   const top = pickThree(items, r), medals = ['最適合你', '第二推薦', '第三推薦'];
   const head = r.persona
     ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">${esc(nick)}，今天的你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的番茄人格'}</button><h4 class="p-sub">這三件很適合你</h4>`
-    : r.keys.length ? `<h3 tabindex="-1">${esc(nick)}的生活關鍵字：${r.keys.map(esc).join('、')}</h3><p class="p-sub">依照這些情境，挑了這三件</p>`
+    : r.keys.length ? `<h3 tabindex="-1">${esc(nick)}的生活關鍵字：${r.keys.map(esc).join('、')}</h3><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的生活關鍵字'}</button><p class="p-sub">依照這些情境，挑了這三件</p>`
       : '<h3 tabindex="-1">每張都不太像你？</h3><p class="p-sub">那先看看今天的特價，挑了這三件</p>';
   await stageSwap(`<div class="q result">${head}
     <ul class="picks">${top.map((c, k) => `<li class="pick"><span class="medal">${medals[k]}</span>${cheapHtml('corner')}<img src="${esc(c.x.img)}" alt="" loading="lazy">
@@ -518,7 +518,8 @@ function wrapText(x, text, maxW) {
 }
 function rrect(x, l, t, w, h, r) { x.beginPath(); x.roundRect(l, t, w, h, r); }
 const loadImg = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-async function personaImage(p, url) {
+// spec：{ brand, kick, icons[], title, desc, cta, foot }
+async function shareImage(spec, url) {
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'), ink = '#2e1e1a';
   // 背景：番茄紅＋格線
@@ -529,55 +530,84 @@ async function personaImage(p, url) {
   // 頂部：品牌
   const logo = await loadImg('/logo-mark.png');
   if (logo) { x.save(); x.beginPath(); x.arc(110, 100, 40, 0, Math.PI * 2); x.clip(); x.drawImage(logo, 70, 60, 80, 80); x.restore(); }
-  x.fillStyle = '#fff'; x.font = `900 40px ${FONT}`; x.textBaseline = 'middle'; x.fillText('Tomatopick 番茄人格測驗', logo ? 170 : 70, 102);
+  x.fillStyle = '#fff'; x.font = `900 40px ${FONT}`; x.textBaseline = 'middle'; x.fillText(spec.brand, logo ? 170 : 70, 102);
   // 卡片（加一層深色位移陰影）
   x.fillStyle = '#9e2415'; rrect(x, 86, 196, 924, 960, 48); x.fill();
   x.fillStyle = '#fffdf8'; rrect(x, 70, 180, 924, 960, 48); x.fill();
   x.strokeStyle = ink; x.lineWidth = 8; x.stroke();
   x.textAlign = 'center';
-  x.fillStyle = ink; x.font = `700 44px ${FONT}`; x.fillText(nick ? `今天的「${nick}」是` : '今天的我是', 532, 285);
+  x.fillStyle = ink; x.font = `700 44px ${FONT}`; x.fillText(spec.kick, 532, 285);
   // 圖示圓
-  x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(532, 470, 130, 0, Math.PI * 2); x.fill(); x.lineWidth = 8; x.stroke();
-  x.font = `150px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", ${FONT}`; x.fillText(p.ic, 532, 480);
+  const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
+  const ics = spec.icons.slice(0, 4);
+  if (ics.length <= 1) {
+    x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(532, 470, 130, 0, Math.PI * 2); x.fill(); x.lineWidth = 8; x.stroke();
+    x.font = `150px ${EMOJI}, ${FONT}`; x.fillText(ics[0] || '🍅', 532, 480);
+  } else {
+    // 多個圖示排成一列（右滑的生活卡片）
+    const r = 88, gap = 28, w0 = ics.length * 2 * r + (ics.length - 1) * gap;
+    ics.forEach((ic, k) => {
+      const cx = 532 - w0 / 2 + r + k * (2 * r + gap);
+      x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(cx, 470, r, 0, Math.PI * 2); x.fill(); x.lineWidth = 7; x.stroke();
+      x.font = `96px ${EMOJI}, ${FONT}`; x.fillText(ic, cx, 478);
+    });
+  }
   // 人格名稱與描述
-  x.fillStyle = '#9e2415'; x.font = `900 92px ${FONT}`;
-  const nameLines = wrapText(x, p.n, 820); let y = 700 - (nameLines.length - 1) * 50;
-  for (const l of nameLines) { x.fillText(l, 532, y); y += 104; }
+  const big = [...spec.title].length <= 9, fs = big ? 92 : 72, lh = big ? 104 : 86;
+  x.fillStyle = '#9e2415'; x.font = `900 ${fs}px ${FONT}`;
+  const nameLines = wrapText(x, spec.title, 820).slice(0, 3); let y = 700 - (nameLines.length - 1) * (lh / 2);
+  for (const l of nameLines) { x.fillText(l, 532, y); y += lh; }
   x.fillStyle = ink; x.font = `500 42px ${FONT}`;
-  y += 20; for (const l of wrapText(x, p.d, 780)) { x.fillText(l, 532, y); y += 64; }
+  y += 20; for (const l of wrapText(x, spec.desc, 780).slice(0, 2)) { x.fillText(l, 532, y); y += 64; }
   // 底部：邀請＋網址
   x.fillStyle = '#ffc93c'; rrect(x, 150, 1000, 764, 96, 48); x.fill(); x.lineWidth = 6; x.stroke();
-  x.fillStyle = ink; x.font = `900 46px ${FONT}`; x.fillText('你是哪一種番茄？來玩玩看', 532, 1049);
+  x.fillStyle = ink; x.font = `900 46px ${FONT}`; x.fillText(spec.cta, 532, 1049);
   x.fillStyle = '#fff'; x.font = `700 38px ${FONT}`; x.fillText(url.replace(/^https?:\/\//, ''), 540, 1235);
-  x.font = `500 30px ${FONT}`; x.fillText('打開網址，20 秒測出你的番茄人格', 540, 1290);
+  x.font = `500 30px ${FONT}`; x.fillText(spec.foot, 540, 1290);
   return new Promise((ok) => c.toBlob(ok, 'image/png'));
 }
 // 電腦（滑鼠操作）：直接存成圖片；手機：用系統分享（圖片＋含連結的文字），不支援時也改成存圖片
 const isDesktop = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
-function saveImage(blob) {
+function saveImage(blob, name) {
   const u = URL.createObjectURL(blob), a = document.createElement('a');
-  a.href = u; a.download = `tomatopick-${nick || '我'}的番茄人格.png`;
+  a.href = u; a.download = name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
+function shareSpec(r) {
+  const who = nick ? `我（${nick}）` : '我';
+  if (r.persona) {
+    const p = r.persona, url = `${location.origin}/shop/?play=quiz`;
+    return { url, title: 'Tomatopick 番茄人格測驗', file: `tomatopick-${nick || '我'}的番茄人格.png`,
+      text: `${who}今天是「${p.n}」${p.ic}！你是哪一種番茄？來玩玩看 👉 ${url}`,
+      img: { brand: 'Tomatopick 番茄人格測驗', kick: nick ? `今天的「${nick}」是` : '今天的我是', icons: [p.ic], title: p.n, desc: p.d,
+        cta: '你是哪一種番茄？來玩玩看', foot: '打開網址，20 秒測出你的番茄人格' } };
+  }
+  if (r.keys.length) {
+    const url = `${location.origin}/shop/?play=swipe`, kw = r.keys.join('、');
+    return { url, title: 'Tomatopick 生活卡片左右滑', file: `tomatopick-${nick || '我'}的生活關鍵字.png`,
+      text: `${who}的生活關鍵字是「${kw}」！你的是什麼？來滑滑看 👉 ${url}`,
+      img: { brand: 'Tomatopick 生活卡片左右滑', kick: nick ? `「${nick}」的生活關鍵字` : '我的生活關鍵字', icons: r.icons, title: kw,
+        desc: '滑了 8 張生活卡片，番茄幫我挑了最適合的好物。', cta: '你的生活關鍵字是什麼？來滑滑看', foot: '打開網址，20 秒滑出你的生活關鍵字' } };
+  }
+  return null;
+}
 async function share(btn) {
-  const p = lastResult?.persona; if (!p) return;
-  const url = `${location.origin}/shop/?play=quiz`, text = `${nick ? `我（${nick}）` : '我'}今天是「${p.n}」${p.ic}！你是哪一種番茄？來玩玩看 👉 ${url}`;
+  const sp = lastResult && shareSpec(lastResult); if (!sp) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = '產生圖片中…';
   try {
-    const blob = await personaImage(p, url);
+    const blob = await shareImage(sp.img, sp.url);
     if (!blob) throw new Error();
     if (!isDesktop()) {
-      const file = new File([blob], 'tomatopick-番茄人格.png', { type: 'image/png' });
+      const file = new File([blob], sp.file, { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: 'Tomatopick 番茄人格測驗', text }); return; }
+        try { await navigator.share({ files: [file], title: sp.title, text: sp.text }); return; }
         catch (e) { if (e.name === 'AbortError') return; }   // 客人自己取消
       }
     }
-    saveImage(blob);
+    saveImage(blob, sp.file);
     btn.textContent = '圖片已存好';
     setTimeout(() => { btn.textContent = label; }, 2500);
-    return;
   } catch {
     btn.textContent = '圖片產生失敗，再按一次';
     setTimeout(() => { btn.textContent = label; }, 2500);
