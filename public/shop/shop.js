@@ -151,7 +151,7 @@ async function renderGrid(scroll) {
   catsBar(); chips();
   $('#listTitle').textContent = view.q ? `搜尋「${view.q}」` : view.title;
   const ev = !view.q && view.src.length === 1 && view.src[0][0] === 'e' && meta.events.find((e) => 'e' + e.id === view.src[0]);
-  $('#evBar').innerHTML = ev ? `<p>${ev.end ? `活動到 ${esc(mmdd(ev.end))}。` : ''}這裡列出部分活動商品，完整活動在酷澎。</p>${goLink(ev, '到酷澎逛完整活動')}` : '';
+  $('#evBar').innerHTML = ev ? `<p>${ev.end ? `活動到 ${esc(mmdd(ev.end))}。` : ''}精選活動好物，想看更多可以逛完整活動。</p>${goLink(ev, '逛完整活動')}` : '';
   $('#evBar').hidden = !ev;
   const grid = $('#grid');
   if (!grid.children.length || view.q) grid.innerHTML = `<li class="msg">${view.q ? '正在所有分類裡搜尋…' : '商品上架中…'}</li>`;
@@ -239,7 +239,7 @@ async function renderEvents() {
           <span class="ev-see">看活動商品</span>
         </span>
       </button>
-      ${goLink(e, '到酷澎逛活動', 'ev-go')}
+      ${goLink(e, '逛活動', 'ev-go')}
     </li>`).join('');
     car.n = evs.length;
     $('#evDots').innerHTML = evs.map((e, k) => `<button type="button" data-dot="${k}" aria-label="第 ${k + 1} 個活動：${esc(e.name)}"></button>`).join('');
