@@ -301,6 +301,39 @@ const QUIZ = [
     { ic: '🚀', t: '越快到越好', sp: 'fast' },
     { ic: '🏷️', t: '便宜就好', sp: 'cheap' }] },
 ];
+// 三款遊戲最後都問預算：推薦只挑預算內的商品（不夠三件才放寬，並標「稍微超出預算」）
+const BUDGET = { t: '預算大概多少？', o: [
+  { ic: '🪙', t: '300 以內', bd: { lo: 0, hi: 300, t: '300 元以內' } },
+  { ic: '💵', t: '300–1000', bd: { lo: 300, hi: 1000, t: '300–1000 元' } },
+  { ic: '💰', t: '1000–3000', bd: { lo: 1000, hi: 3000, t: '1000–3000 元' } },
+  { ic: '✨', t: '不設限', bd: null }] };
+QUIZ.push(BUDGET);
+// 送禮小幫手（預設玩法）：to＝收禮的人、g＝禮物名稱、vibe＝送禮風格；毛孩只推寵物用品，也跳過「對方喜歡什麼」
+const GIFT = [
+  { t: '要送給誰？', o: [
+    { ic: '💑', t: '另一半', to: '另一半', w: { 1002: 2, 1008: 2, 1015: 2, 1007: 1 }, why: '適合送另一半' },
+    { ic: '👵', t: '爸媽長輩', to: '爸媽長輩', w: { 1014: 4, 1008: 2, 1006: 1, 1005: 1 }, why: '適合送爸媽長輩' },
+    { ic: '🧑‍🤝‍🧑', t: '朋友同事', to: '朋友同事', w: { 1004: 2, 1007: 2, 1012: 2, 1002: 1 }, why: '適合送朋友同事' },
+    { ic: '🧸', t: '小朋友', to: '小朋友', w: { 1011: 5, 1001: 3, 1003: 2 }, why: '適合送小朋友' },
+    { ic: '🐶', t: '毛孩', to: '毛孩', pet: true, w: { 1013: 10 }, why: '毛孩會喜歡' }] },
+  { t: '對方平常喜歡？', skip: (a) => a[0]?.pet, o: [
+    { ic: '🍳', t: '下廚', w: { 1005: 3, 1004: 1 }, why: '對方喜歡下廚' },
+    { ic: '💄', t: '打扮保養', w: { 1002: 3, 1015: 1 }, why: '對方喜歡打扮保養' },
+    { ic: '🛋️', t: '宅在家', w: { 1008: 2, 1010: 2, 1004: 1 }, why: '對方喜歡宅在家' },
+    { ic: '🏃', t: '運動出門', w: { 1009: 3, 1015: 1 }, why: '對方喜歡運動' },
+    { ic: '💼', t: '忙工作', w: { 1012: 2, 1014: 2, 1008: 1 }, why: '對方工作很忙' }] },
+  { t: '什麼場合？', o: [
+    { ic: '🎂', t: '生日', g: '生日禮物', w: {} },
+    { ic: '🎄', t: '聖誕交換禮物', g: '聖誕交換禮物', w: { 1007: 2, 1004: 1, 1011: 1 }, why: '交換禮物人氣款' },
+    { ic: '🙏', t: '謝謝對方', g: '謝禮', w: { 1004: 2, 1014: 1 }, why: '當謝禮很得體' },
+    { ic: '💝', t: '紀念日', g: '紀念日禮物', w: { 1002: 1, 1007: 1 }, why: '紀念日送剛好' },
+    { ic: '🍼', t: '彌月新生兒', g: '彌月禮', w: { 1003: 4, 1001: 2 }, why: '彌月送禮好選擇' }] },
+  BUDGET,
+  { t: '想送什麼感覺？', o: [
+    { ic: '🧰', t: '實用派', vibe: '實用派', w: { 1006: 2, 1005: 1, 1008: 1 }, why: '實用又用得到' },
+    { ic: '🧸', t: '療癒派', vibe: '療癒派', w: { 1007: 2, 1004: 1, 1010: 1 }, why: '收到會很療癒' },
+    { ic: '🎉', t: '驚喜派', vibe: '驚喜派', w: { 1011: 1, 1008: 2, 1002: 1 }, why: '拆開會有驚喜' }] },
+];
 const CARDS = [
   { ic: '🍳', t: '最近常自己煮飯', k: '煮飯', w: { 1005: 3, 1004: 1 }, why: '最近常自己煮飯' },
   { ic: '💧', t: '皮膚有點乾，想好好保養', k: '保養', w: { 1002: 3 }, why: '想好好保養' },
@@ -312,7 +345,11 @@ const CARDS = [
   { ic: '🎮', t: '下班只想追劇、吃零食', k: '追劇', w: { 1008: 1, 1010: 2, 1004: 2 }, why: '下班想放鬆追劇' },
 ];
 const game = { mode: '', step: 0, a: [] };
-const gameLen = () => (game.mode === 'quiz' ? QUIZ.length : CARDS.length);
+const QSETS = { quiz: QUIZ, gift: GIFT };
+// 目前這一步的題目（左右滑 8 張卡片之後接預算題）；不是題目（是卡片）回傳 null
+const qOf = (step) => (game.mode === 'swipe' ? (step >= CARDS.length ? BUDGET : null) : QSETS[game.mode]?.[step]);
+const gameLen = () => (game.mode === 'swipe' ? CARDS.length + 1 : QSETS[game.mode]?.length || 1);
+const skipped = (step) => !!qOf(step)?.skip?.(game.a);
 function tomato() {
   const tm = $('#tomato'); tm.dataset.s = game.mode ? Math.min(3, Math.round((3 * game.step) / gameLen())) : 0;
   if (!reduce.matches) { tm.classList.add('pop'); setTimeout(() => tm.classList.remove('pop'), 260); }
@@ -355,10 +392,13 @@ document.addEventListener('submit', (e) => {
 // rec：從分享連結進來時，朋友玩過的那款標「朋友玩過」
 function chooser(dir = 0, rec = '') {
   game.mode = ''; game.step = 0; game.a = []; tomato();
+  const tag = (m) => (rec === m ? '<em class="rec-tag">朋友玩過</em>' : !rec && m === 'gift' ? '<em class="rec-tag">推薦</em>' : '');
+  const btn = (m, ic, n, d) => `<button class="mode${m === 'gift' ? ' feat' : ''}${rec === m ? ' rec' : ''}" type="button" data-mode="${m}">${tag(m)}<i aria-hidden="true">${ic}</i><b>${n}</b><small>${d}</small></button>`;
   return stageSwap(`<div class="q"><h3 tabindex="-1">選一個玩法</h3>
     <div class="modes">
-      <button class="mode${rec === 'quiz' ? ' rec' : ''}" type="button" data-mode="quiz">${rec === 'quiz' ? '<em class="rec-tag">朋友玩過</em>' : ''}<i aria-hidden="true">🍅</i><b>番茄人格測驗</b><small>6 題二選一，看看你是哪種番茄</small></button>
-      <button class="mode${rec === 'swipe' ? ' rec' : ''}" type="button" data-mode="swipe">${rec === 'swipe' ? '<em class="rec-tag">朋友玩過</em>' : ''}<i aria-hidden="true">👆</i><b>生活卡片左右滑</b><small>8 張卡片，符合往右、不符合往左</small></button>
+      ${btn('gift', '🎁', '送禮小幫手', '5 題幫你挑好禮物，聖誕交換禮物也搞定')}
+      ${btn('quiz', '🍅', '番茄人格測驗', '7 題快問快答，看看你是哪種番茄')}
+      ${btn('swipe', '👆', '生活卡片左右滑', '8 張卡片＋預算，符合往右、不符合往左')}
     </div>
     <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
@@ -366,7 +406,7 @@ function chooser(dir = 0, rec = '') {
 async function start(mode, ask = true) {
   if (ask || !nick) { await askName(mode); return; }
   game.mode = mode; game.step = 0; game.a = []; warm();
-  if (mode === 'quiz') await askQuiz(1); else await askSwipe(true);
+  if (mode === 'swipe') await askSwipe(true); else await askQuiz(1);
   focusStage();
 }
 const foot = () => `<div class="q-foot">${game.step ? '<button class="link" type="button" data-back>上一步</button>' : '<span></span>'}<button class="link" type="button" data-restart>換個玩法</button></div>`;
@@ -374,17 +414,21 @@ const foot = () => `<div class="q-foot">${game.step ? '<button class="link" type
 /* 番茄人格測驗 */
 async function askQuiz(dir) {
   tomato();
-  const q = QUIZ[game.step];
-  await stageSwap(`<div class="q"><p class="prog">第 ${game.step + 1}/${QUIZ.length} 題</p><h3 tabindex="-1">${esc(q.t)}</h3>
+  const q = qOf(game.step);
+  // 被跳過的題目不算進題數（例如送毛孩就不問「對方喜歡什麼」）
+  const shown = [...Array(gameLen()).keys()].filter((k) => !skipped(k));
+  const prog = game.mode === 'swipe' ? '最後一題' : `第 ${shown.indexOf(game.step) + 1}/${shown.length} 題`;
+  await stageSwap(`<div class="q"><p class="prog">${prog}</p><h3 tabindex="-1">${esc(q.t)}</h3>
     <div class="ab n${q.o.length}">${q.o.map((o, k) => `<button class="ab-opt" type="button" data-ans="${k}"><i aria-hidden="true">${o.ic}</i><span>${esc(o.t)}</span></button>`).join('')}</div>
     ${foot()}</div>`, dir);
 }
 async function answer(k, btn) {
   btn?.classList.add('picked');
-  game.a[game.step] = QUIZ[game.step].o[k]; game.a.length = game.step + 1;
+  game.a[game.step] = qOf(game.step).o[k]; game.a.length = game.step + 1;
   await new Promise((r) => setTimeout(r, ms(160)));
   game.step++;
-  if (game.step < QUIZ.length) { await askQuiz(1); focusStage(); } else { tomato(); result(); }
+  while (game.step < gameLen() && skipped(game.step)) { game.a[game.step] = null; game.step++; }
+  if (game.step < gameLen()) { await askQuiz(1); focusStage(); } else { tomato(); result(); }
 }
 
 /* 生活卡片左右滑 */
@@ -411,7 +455,7 @@ async function swipe(yes) {
   }
   game.a[game.step] = yes ? CARDS[game.step] : null; game.a.length = game.step + 1;
   game.step++; swBusy = false;
-  if (game.step < CARDS.length) askSwipe(false); else { tomato(); result(); }
+  if (game.step < CARDS.length) askSwipe(false); else { await askQuiz(1); focusStage(); }   // 卡片滑完接預算題
 }
 function dragCard(el) {
   if (!el) return;
@@ -439,20 +483,31 @@ function analyze() {
   const w = {}, why = {}, picks = game.a.filter(Boolean);
   for (const o of picks) for (const [m, v] of Object.entries(o.w || {})) { w[m] = (w[m] || 0) + v; if (!why[m] || v > why[m].v) why[m] = { v, t: o.why }; }
   const speed = picks.find((o) => o.sp)?.sp || 'any';
+  const budget = picks.find((o) => 'bd' in o)?.bd || null;
   const ranked = Object.entries(w).sort((a, b) => b[1] - a[1]);
   const max = ranked[0]?.[1] || 0;
-  const cats = ranked.filter(([, v]) => v >= max * 0.5).slice(0, 3).map(([m]) => m);
+  let cats = ranked.filter(([, v]) => v >= max * 0.5).slice(0, 3).map(([m]) => m);
+  const pet = game.mode === 'gift' && picks.find((o) => o.pet);
+  if (pet) cats = ['1013'];
+  const gift = game.mode === 'gift' ? { to: picks.find((o) => o.to)?.to || '', g: picks.find((o) => o.g)?.g || '禮物', vibe: picks.find((o) => o.vibe)?.vibe || '' } : null;
   // 人格跟著分數最高的分類走（推薦商品也從這裡挑，兩邊才一致）；同分時比整組分類的加總
   const tops = ranked.filter(([, v]) => v === max).map(([m]) => m);
   const persona = game.mode === 'quiz' && max ? PERSONAS.filter((p) => p.m.some((m) => tops.includes(m)))
     .map((p) => ({ p, v: p.m.reduce((s, m) => s + (w[m] || 0), 0) })).sort((a, b) => b.v - a.v)[0]?.p || null : null;
-  return { w, why, speed, cats: cats.length ? cats : ['gold'], persona, keys: game.mode === 'swipe' ? picks.map((c) => c.k) : [], icons: game.mode === 'swipe' ? picks.map((c) => c.ic) : [] };
+  const cards = game.mode === 'swipe' ? picks.filter((c) => c.k) : [];
+  return { mode: game.mode, w, why, speed, budget, gift, cats: cats.length ? cats : ['gold'], persona, keys: cards.map((c) => c.k), icons: cards.map((c) => c.ic) };
 }
 function pickThree(items, r) {
   const scored = items.map((x) => {
     let s = (r.w[x.m] || 0) * 8 + 40 * (1 - (x.rank - 1) / Math.max(x.total, 1));
     const why = [];
-    if (r.why[x.m]) why.push(`因為你${r.why[x.m].t}`);
+    if (r.budget) {
+      const inB = x.price >= r.budget.lo && x.price < r.budget.hi;
+      // 預算內一律優先；超出的照差距扣分，只在預算內不夠三件時補上
+      s += inB ? 200 : -Math.min(150, Math.abs(x.price - (x.price < r.budget.lo ? r.budget.lo : r.budget.hi)) / 10);
+      why.push(inB ? `在預算內（${r.budget.t}）` : '稍微超出預算');
+    }
+    if (r.why[x.m]) why.push(r.mode === 'gift' ? r.why[x.m].t : `因為你${r.why[x.m].t}`);
     if (x.rank <= 10 && BEST_IDS.has(x.m)) why.push(`${CAT_NAME[x.m]}熱銷第 ${x.rank} 名`);
     if (x.m === 'gold') why.push('今天的特價商品');
     if (r.speed === 'fast' && x.rocket) { s += 25; why.push('火箭速配，到貨快'); }
@@ -461,13 +516,14 @@ function pickThree(items, r) {
   }).sort((a, b) => b.s - a.s);
   // 同一個分類最多兩件，推薦比較多樣
   const out = [], per = {};
-  for (const c of scored) { if ((per[c.x.m] || 0) >= 2) continue; per[c.x.m] = (per[c.x.m] || 0) + 1; out.push(c); if (out.length === 3) break; }
+  const maxPer = r.cats.length === 1 ? 3 : 2;   // 只有一個分類（例如送毛孩）就不限制
+  for (const c of scored) { if ((per[c.x.m] || 0) >= maxPer) continue; per[c.x.m] = (per[c.x.m] || 0) + 1; out.push(c); if (out.length === 3) break; }
   return out;
 }
 let lastResult = null;
 async function result() {
   const r = analyze(); lastResult = r;
-  await stageSwap('<div class="q"><h3>正在分析你的生活習慣…</h3><p class="loading">從酷澎熱賣商品裡挑最適合你的。</p></div>', 1);
+  await stageSwap(`<div class="q"><h3>${r.gift ? '正在幫你挑禮物…' : '正在分析你的生活習慣…'}</h3><p class="loading">從熱賣商品裡挑最適合的。</p></div>`, 1);
   let items;
   try { items = await loadMany(r.cats); }
   catch (e) {
@@ -475,7 +531,10 @@ async function result() {
     return;
   }
   const top = pickThree(items, r), medals = ['最適合你', '第二推薦', '第三推薦'];
-  const head = r.persona
+  const g = r.gift, gTitle = g ? `送給${g.to}的${g.g}` : '';
+  const head = g
+    ? `<div class="persona"><span class="p-ic" aria-hidden="true">🎁</span><div><p class="p-kick">${esc(nick)}的禮物提案</p><h3 tabindex="-1">${esc(gTitle)}</h3><p>${esc([g.vibe, r.budget ? `預算 ${r.budget.t}` : '預算不設限'].filter(Boolean).join('・'))}</p></div></div><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享給朋友'}</button><h4 class="p-sub">番茄幫你挑了這三件</h4>`
+    : r.persona
     ? `<div class="persona"><span class="p-ic" aria-hidden="true">${r.persona.ic}</span><div><p class="p-kick">${esc(nick)}，今天的你是</p><h3 tabindex="-1">${esc(r.persona.n)}</h3><p>${esc(r.persona.d)}</p></div></div><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的番茄人格'}</button><h4 class="p-sub">這三件很適合你</h4>`
     : r.keys.length ? `<h3 tabindex="-1">${esc(nick)}的生活關鍵字：${r.keys.map(esc).join('、')}</h3><button class="btn go p-share" type="button" data-share>${isDesktop() ? '存成圖片' : '分享我的生活關鍵字'}</button><p class="p-sub">依照這些情境，挑了這三件</p>`
       : '<h3 tabindex="-1">每張都不太像你？</h3><p class="p-sub">那先看看今天的特價，挑了這三件</p>';
@@ -504,8 +563,8 @@ function seeAll() {
   const r = lastResult; if (!r) return;
   if ($('#gameDlg').open) $('#gameDlg').close();
   view.q = ''; $('#q').value = '';
-  view.src = r.cats; view.title = r.persona ? `給${r.persona.n}的推薦` : r.cats[0] === 'gold' ? '每日特價' : '幫你挑的推薦';
-  view.budget = null;
+  view.src = r.cats; view.title = r.gift ? `送給${r.gift.to}的${r.gift.g}推薦` : r.persona ? `給${r.persona.n}的推薦` : r.cats[0] === 'gold' ? '每日特價' : '幫你挑的推薦';
+  view.budget = r.budget;
   view.rocket = r.speed === 'fast'; $('#onlyRocket').checked = view.rocket;
   view.sort = r.speed === 'cheap' ? 'asc' : 'rank'; $('#sort').value = view.sort;
   renderGrid(true);
@@ -578,6 +637,14 @@ function saveImage(blob, name) {
 }
 function shareSpec(r) {
   const who = nick ? `我（${nick}）` : '我';
+  // 送禮：不寫送誰、送什麼，免得收禮的人看到少了驚喜
+  if (r.gift) {
+    const url = `${location.origin}/shop/?play=gift`;
+    return { url, title: 'Tomatopick 送禮小幫手', file: `tomatopick-${nick || '我'}的送禮小幫手.png`,
+      text: `${who}用番茄挑好禮物了🎁！你還在煩惱送什麼嗎？來挑挑看 👉 ${url}`,
+      img: { brand: 'Tomatopick 送禮小幫手', kick: nick ? `「${nick}」的禮物` : '我的禮物', icons: ['🎁'], title: '搞定了！',
+        desc: '回答 5 題，番茄幫我挑好禮物了。你還在煩惱送什麼嗎？', cta: '還在煩惱送什麼？來挑挑看', foot: '打開網址，20 秒挑好禮物' } };
+  }
   if (r.persona) {
     const p = r.persona, url = `${location.origin}/shop/?play=quiz`;
     return { url, title: 'Tomatopick 番茄人格測驗', file: `tomatopick-${nick || '我'}的番茄人格.png`,
@@ -632,7 +699,7 @@ document.addEventListener('click', (e) => {
   if (d.swipe) { swipe(d.swipe === '1'); return; }
   if (d.replay) { start(d.replay, false); return; }
   if ('share' in d) { share(b); return; }
-  if ('back' in d) { game.step = Math.max(0, game.step - 1); game.a.length = game.step; if (game.mode === 'quiz') askQuiz(-1); else askSwipe(true); return; }
+  if ('back' in d) { game.step = Math.max(0, game.step - 1); while (game.step > 0 && skipped(game.step)) game.step--; game.a.length = game.step; if (qOf(game.step)) askQuiz(-1); else askSwipe(true); return; }
   if ('skip' in d) { if ($('#gameDlg').open) $('#gameDlg').close(); else $('.belt-sec').scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
   if ('restart' in d) { chooser(-1).then(focusStage); return; }
   if ('redoResult' in d) { result(); return; }
@@ -659,7 +726,7 @@ $('#beltPause').addEventListener('click', (e) => {
   if (q) { view.q = q; $('#q').value = q; }
   else if (c && M_RE.test(c)) { view.src = [c]; view.title = titleOf(c); }
   const play = u.searchParams.get('play');
-  if (play === 'quiz' || play === 'swipe') { chooser(0, play); $('.guide').scrollIntoView(); } else chooser(0);
+  if (play === 'quiz' || play === 'swipe' || play === 'gift') { chooser(0, play); $('.guide').scrollIntoView(); } else chooser(0);
   // 第一次來、而且不是從分類／搜尋／分享連結進來：稍等一下跳出遊戲視窗（每台裝置只跳一次）
   let seen = false; try { seen = !!localStorage.getItem(GAME_SEEN); } catch {}
   if (!seen && !play && !c && !q) setTimeout(() => { if (!document.querySelector('dialog[open]')) openGameDlg(); }, 1200);

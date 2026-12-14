@@ -90,6 +90,10 @@ main { padding: 0 var(--pad); }
 .mode small { color: var(--ink-soft); font-size: 14px; }
 .ab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ab.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ab.n4 .ab-opt, .ab.n5 .ab-opt { min-height: 110px; }
+.ab.n5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode.feat { grid-column: 1 / -1; background: #fff6dc; }
+.mode.feat b { font-size: 22px; }
 .ab-opt { min-height: 150px; font-size: 19px; font-weight: 900; }
 
 .nick-row { display: flex; gap: 10px; }
@@ -313,7 +317,10 @@ h4.p-sub { font-weight: 700; }
   .picks { grid-template-columns: minmax(0, 1fr); }
   .modes { grid-template-columns: minmax(0, 1fr); }
   .ab-opt { min-height: 120px; }
-  .ab.n3 .ab-opt { padding: 16px 6px; font-size: 16px; }
+  .ab.n3 .ab-opt, .ab.n5 .ab-opt { padding: 14px 6px; font-size: 16px; }
+  .ab.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ab.n4 .ab-opt, .ab.n5 .ab-opt { min-height: 96px; }
+  .ab-opt i { font-size: 36px; }
   .pick { flex-direction: row; gap: 10px; align-items: center; }
   .pick img { width: 84px; flex: none; }
   .plate { width: 136px; }

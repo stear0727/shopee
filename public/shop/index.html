@@ -3,12 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tomatopick 選物｜酷澎好物精選</title>
-<meta name="description" content="酷澎每日特價和各分類熱銷商品，一個頁面逛完。">
+<title>Tomatopick 選物｜不知道買什麼？讓番茄幫你挑</title>
+<meta name="description" content="送禮、測人格、滑卡片，玩 20 秒讓番茄幫你挑好物；每日特價、熱銷排行一次逛完。">
 <meta name="theme-color" content="#d93a26">
-<meta property="og:title" content="Tomatopick 選物｜酷澎好物精選">
-<meta property="og:description" content="酷澎每日特價和各分類熱銷商品，一個頁面逛完。">
-<meta property="og:image" content="/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tomatopick 選物">
+<meta property="og:title" content="Tomatopick 選物｜不知道買什麼？讓番茄幫你挑">
+<meta property="og:description" content="送禮、測人格、滑卡片，玩 20 秒讓番茄幫你挑好物；每日特價、熱銷排行一次逛完。">
+<meta property="og:url" content="https://splendid-unicorn-08007e.netlify.app/shop/">
+<meta property="og:image" content="https://splendid-unicorn-08007e.netlify.app/logo.png">
+<meta name="twitter:card" content="summary">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/shop/shop.css">
@@ -29,8 +33,8 @@
   <section class="guide" aria-labelledby="guideTitle">
     <div class="guide-intro">
       <div class="tomato" id="tomato" aria-hidden="true"><span class="leaf"></span></div>
-      <h1 id="guideTitle"><span class="nw">今天的你，</span><span class="nw">是哪一種番茄？</span></h1>
-      <p>選幾個答案、滑幾張卡，玩玩小遊戲。</p>
+      <h1 id="guideTitle"><span class="nw">不知道買什麼？</span><span class="nw">讓番茄幫你挑</span></h1>
+      <p>送禮、測人格、滑卡片，玩 20 秒就有答案。</p>
     </div>
     <div class="guide-stage" id="stage" aria-live="polite"></div>
   </section>
@@ -93,7 +97,7 @@
 
 <dialog class="game-dlg" id="gameDlg" aria-labelledby="gameDlgTitle">
   <div class="gd-in">
-    <div class="drawer-top"><h2 id="gameDlgTitle">今天的你，是哪一種番茄？</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
+    <div class="drawer-top"><h2 id="gameDlgTitle">不知道買什麼？讓番茄幫你挑</h2><button class="x" type="button" data-close aria-label="關閉">✕</button></div>
     <div id="gameSlot"></div>
   </div>
 </dialog>
