@@ -316,6 +316,10 @@ h4.p-sub { font-weight: 700; }
   .tomato { width: 64px; height: 56px; }
   .picks { grid-template-columns: minmax(0, 1fr); }
   .modes { grid-template-columns: minmax(0, 1fr); }
+  /* 結果卡：手機上圖示縮小，標題才不會被擠成三行 */
+  .persona { gap: 12px; padding: 12px 14px; }
+  .p-ic { width: 52px; height: 52px; font-size: 28px; }
+  .persona h3 { font-size: 21px; line-height: 1.35; }
   .ab-opt { min-height: 120px; }
   .ab.n3 .ab-opt, .ab.n5 .ab-opt { padding: 14px 6px; font-size: 16px; }
   .ab.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
