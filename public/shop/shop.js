@@ -280,6 +280,8 @@ const PERSONAS = [
   { k: 'glow', n: '自我寵愛番茄', ic: '💄', d: '對自己好一點很重要，保養和美妝就是你的小確幸。', m: ['1002'] },
   { k: 'cozy', n: '宅宅享受番茄', ic: '🎮', d: '下班就是要好好放鬆，追劇、零食和小家電一樣都不能少。', m: ['1008', '1010', '1004'] },
 ];
+// 性別的分類權重：男生多推家電數位、運動，美妝少推；女生多推美妝、服飾、居家裝飾
+const SEX_W = { m: { 1008: 3, 1009: 3, 1015: 1, 1002: -2 }, f: { 1002: 3, 1015: 2, 1007: 1 } };
 const QUIZ = [
   { t: '下班後你比較常？', o: [
     { ic: '🛋️', t: '窩在家', w: { 1007: 2, 1010: 1, 1008: 1, 1004: 1 }, why: '下班喜歡窩在家' },
@@ -308,10 +310,10 @@ const BUDGET = { t: '預算大概多少？', o: [
   { ic: '💰', t: '1000–3000', bd: { lo: 1000, hi: 3000, t: '1000–3000 元' } },
   { ic: '✨', t: '不設限', bd: null }] };
 QUIZ.push(BUDGET);
-// 性別題：加一點分類權重，並避開明顯是另一個性別用的商品（商品名稱有「男士」「女用」這類字）
+// 性別題：加分類權重，並避開明顯是另一個性別用的商品（商品名稱有「男士」「女用」這類字）
 const SEX_ME = { t: '先告訴番茄，你是？', o: [
-  { ic: '👨', t: '男生', sex: 'm', w: { 1008: 1, 1009: 1 } },
-  { ic: '👩', t: '女生', sex: 'f', w: { 1002: 2, 1015: 1 } },
+  { ic: '👨', t: '男生', sex: 'm', w: SEX_W.m },
+  { ic: '👩', t: '女生', sex: 'f', w: SEX_W.f },
   { ic: '🙂', t: '不想說', sex: '' }] };
 QUIZ.unshift(SEX_ME);
 const SEX_SW = { ...SEX_ME, t: '卡片滑完了！你是？' };
@@ -324,8 +326,8 @@ const GIFT = [
     { ic: '🧸', t: '小朋友', to: '小朋友', w: { 1011: 5, 1001: 3, 1003: 2 }, why: '適合送小朋友' },
     { ic: '🐶', t: '毛孩', to: '毛孩', pet: true, w: { 1013: 10 }, why: '毛孩會喜歡' }] },
   { t: '對方是？', skip: (a) => a[0]?.pet, o: [
-    { ic: '👨', t: '男生', sex: 'm', w: { 1008: 1, 1009: 1 } },
-    { ic: '👩', t: '女生', sex: 'f', w: { 1002: 2, 1015: 1 } },
+    { ic: '👨', t: '男生', sex: 'm', w: SEX_W.m },
+    { ic: '👩', t: '女生', sex: 'f', w: SEX_W.f },
     { ic: '🎁', t: '都可以', sex: '' }] },
   { t: '對方平常喜歡？', skip: (a) => a[0]?.pet, o: [
     { ic: '🍳', t: '下廚', w: { 1005: 3, 1004: 1 }, why: '對方喜歡下廚' },
@@ -510,6 +512,8 @@ function analyze() {
   const cards = game.mode === 'swipe' ? picks.filter((c) => c.k) : [];
   return { mode: game.mode, w, why, speed, budget, sex, gift, cats: cats.length ? cats : ['gold'], persona, keys: cards.map((c) => c.k), icons: cards.map((c) => c.ic) };
 }
+// 商品名稱寫明是這個性別用的（男士洗面乳、女用香水）會加分
+const SEX_OWN = { m: /男(性|用|士|裝|款|生)|刮鬍/, f: /女(性|用|士|裝|款|生)/ };
 const SEX_OTHER = { m: /女(性|用|士|裝|款|生)|孕婦|哺乳|胸罩|衛生棉|女神/, f: /男(性|用|士|裝|款|生)|刮鬍|鬍/ };
 function pickThree(items, r) {
   const scored = items.map((x) => {
@@ -517,6 +521,7 @@ function pickThree(items, r) {
     const why = [];
     // 性別：明顯是另一個性別用的商品往後排
     if (r.sex && SEX_OTHER[r.sex].test(x.name)) s -= 150;
+    if (r.sex && SEX_OWN[r.sex].test(x.name)) { s += 40; why.push(r.sex === 'm' ? '男生適用' : '女生適用'); }
     if (r.budget) {
       const inB = x.price >= r.budget.lo && x.price < r.budget.hi;
       // 預算內一律優先；超出的照差距扣分，只在預算內不夠三件時補上
