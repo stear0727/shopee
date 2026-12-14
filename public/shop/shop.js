@@ -308,6 +308,13 @@ const BUDGET = { t: '預算大概多少？', o: [
   { ic: '💰', t: '1000–3000', bd: { lo: 1000, hi: 3000, t: '1000–3000 元' } },
   { ic: '✨', t: '不設限', bd: null }] };
 QUIZ.push(BUDGET);
+// 性別題：加一點分類權重，並避開明顯是另一個性別用的商品（商品名稱有「男士」「女用」這類字）
+const SEX_ME = { t: '先告訴番茄，你是？', o: [
+  { ic: '👨', t: '男生', sex: 'm', w: { 1008: 1, 1009: 1 } },
+  { ic: '👩', t: '女生', sex: 'f', w: { 1002: 2, 1015: 1 } },
+  { ic: '🙂', t: '不想說', sex: '' }] };
+QUIZ.unshift(SEX_ME);
+const SEX_SW = { ...SEX_ME, t: '卡片滑完了！你是？' };
 // 送禮小幫手（預設玩法）：to＝收禮的人、g＝禮物名稱、vibe＝送禮風格；毛孩只推寵物用品，也跳過「對方喜歡什麼」
 const GIFT = [
   { t: '要送給誰？', o: [
@@ -316,6 +323,10 @@ const GIFT = [
     { ic: '🧑‍🤝‍🧑', t: '朋友同事', to: '朋友同事', w: { 1004: 2, 1007: 2, 1012: 2, 1002: 1 }, why: '適合送朋友同事' },
     { ic: '🧸', t: '小朋友', to: '小朋友', w: { 1011: 5, 1001: 3, 1003: 2 }, why: '適合送小朋友' },
     { ic: '🐶', t: '毛孩', to: '毛孩', pet: true, w: { 1013: 10 }, why: '毛孩會喜歡' }] },
+  { t: '對方是？', skip: (a) => a[0]?.pet, o: [
+    { ic: '👨', t: '男生', sex: 'm', w: { 1008: 1, 1009: 1 } },
+    { ic: '👩', t: '女生', sex: 'f', w: { 1002: 2, 1015: 1 } },
+    { ic: '🎁', t: '都可以', sex: '' }] },
   { t: '對方平常喜歡？', skip: (a) => a[0]?.pet, o: [
     { ic: '🍳', t: '下廚', w: { 1005: 3, 1004: 1 }, why: '對方喜歡下廚' },
     { ic: '💄', t: '打扮保養', w: { 1002: 3, 1015: 1 }, why: '對方喜歡打扮保養' },
@@ -347,8 +358,9 @@ const CARDS = [
 const game = { mode: '', step: 0, a: [] };
 const QSETS = { quiz: QUIZ, gift: GIFT };
 // 目前這一步的題目（左右滑 8 張卡片之後接預算題）；不是題目（是卡片）回傳 null
-const qOf = (step) => (game.mode === 'swipe' ? (step >= CARDS.length ? BUDGET : null) : QSETS[game.mode]?.[step]);
-const gameLen = () => (game.mode === 'swipe' ? CARDS.length + 1 : QSETS[game.mode]?.length || 1);
+// 左右滑：8 張卡片之後接性別、預算兩題
+const qOf = (step) => (game.mode === 'swipe' ? (step < CARDS.length ? null : [SEX_SW, BUDGET][step - CARDS.length]) : QSETS[game.mode]?.[step]);
+const gameLen = () => (game.mode === 'swipe' ? CARDS.length + 2 : QSETS[game.mode]?.length || 1);
 const skipped = (step) => !!qOf(step)?.skip?.(game.a);
 function tomato() {
   const tm = $('#tomato'); tm.dataset.s = game.mode ? Math.min(3, Math.round((3 * game.step) / gameLen())) : 0;
@@ -396,9 +408,9 @@ function chooser(dir = 0, rec = '') {
   const btn = (m, ic, n, d) => `<button class="mode${m === 'gift' ? ' feat' : ''}${rec === m ? ' rec' : ''}" type="button" data-mode="${m}">${tag(m)}<i aria-hidden="true">${ic}</i><b>${n}</b><small>${d}</small></button>`;
   return stageSwap(`<div class="q"><h3 tabindex="-1">選一個玩法</h3>
     <div class="modes">
-      ${btn('gift', '🎁', '送禮小幫手', '5 題幫你挑好禮物，聖誕交換禮物也搞定')}
-      ${btn('quiz', '🍅', '番茄人格測驗', '7 題快問快答，看看你是哪種番茄')}
-      ${btn('swipe', '👆', '生活卡片左右滑', '8 張卡片＋預算，符合往右、不符合往左')}
+      ${btn('gift', '🎁', '送禮小幫手', '6 題幫你挑好禮物，聖誕交換禮物也搞定')}
+      ${btn('quiz', '🍅', '番茄人格測驗', '8 題快問快答，看看你是哪種番茄')}
+      ${btn('swipe', '👆', '生活卡片左右滑', '8 張卡片＋2 題，符合往右、不符合往左')}
     </div>
     <div class="q-foot"><span></span><button class="link" type="button" data-skip>不用了，我自己逛</button></div></div>`, dir);
 }
@@ -417,7 +429,7 @@ async function askQuiz(dir) {
   const q = qOf(game.step);
   // 被跳過的題目不算進題數（例如送毛孩就不問「對方喜歡什麼」）
   const shown = [...Array(gameLen()).keys()].filter((k) => !skipped(k));
-  const prog = game.mode === 'swipe' ? '最後一題' : `第 ${shown.indexOf(game.step) + 1}/${shown.length} 題`;
+  const prog = game.mode === 'swipe' ? `加碼題 ${game.step - CARDS.length + 1}/2` : `第 ${shown.indexOf(game.step) + 1}/${shown.length} 題`;
   await stageSwap(`<div class="q"><p class="prog">${prog}</p><h3 tabindex="-1">${esc(q.t)}</h3>
     <div class="ab n${q.o.length}">${q.o.map((o, k) => `<button class="ab-opt" type="button" data-ans="${k}"><i aria-hidden="true">${o.ic}</i><span>${esc(o.t)}</span></button>`).join('')}</div>
     ${foot()}</div>`, dir);
@@ -481,9 +493,10 @@ document.addEventListener('keydown', (e) => {
 /* 結果：加權 → 分類、番茄人格、三件推薦 */
 function analyze() {
   const w = {}, why = {}, picks = game.a.filter(Boolean);
-  for (const o of picks) for (const [m, v] of Object.entries(o.w || {})) { w[m] = (w[m] || 0) + v; if (!why[m] || v > why[m].v) why[m] = { v, t: o.why }; }
+  for (const o of picks) for (const [m, v] of Object.entries(o.w || {})) { w[m] = (w[m] || 0) + v; if (o.why && (!why[m] || v > why[m].v)) why[m] = { v, t: o.why }; }
   const speed = picks.find((o) => o.sp)?.sp || 'any';
   const budget = picks.find((o) => 'bd' in o)?.bd || null;
+  const sex = picks.find((o) => o.sex)?.sex || '';
   const ranked = Object.entries(w).sort((a, b) => b[1] - a[1]);
   const max = ranked[0]?.[1] || 0;
   let cats = ranked.filter(([, v]) => v >= max * 0.5).slice(0, 3).map(([m]) => m);
@@ -495,12 +508,15 @@ function analyze() {
   const persona = game.mode === 'quiz' && max ? PERSONAS.filter((p) => p.m.some((m) => tops.includes(m)))
     .map((p) => ({ p, v: p.m.reduce((s, m) => s + (w[m] || 0), 0) })).sort((a, b) => b.v - a.v)[0]?.p || null : null;
   const cards = game.mode === 'swipe' ? picks.filter((c) => c.k) : [];
-  return { mode: game.mode, w, why, speed, budget, gift, cats: cats.length ? cats : ['gold'], persona, keys: cards.map((c) => c.k), icons: cards.map((c) => c.ic) };
+  return { mode: game.mode, w, why, speed, budget, sex, gift, cats: cats.length ? cats : ['gold'], persona, keys: cards.map((c) => c.k), icons: cards.map((c) => c.ic) };
 }
+const SEX_OTHER = { m: /女(性|用|士|裝|款|生)|孕婦|哺乳|胸罩|衛生棉|女神/, f: /男(性|用|士|裝|款|生)|刮鬍|鬍/ };
 function pickThree(items, r) {
   const scored = items.map((x) => {
     let s = (r.w[x.m] || 0) * 8 + 40 * (1 - (x.rank - 1) / Math.max(x.total, 1));
     const why = [];
+    // 性別：明顯是另一個性別用的商品往後排
+    if (r.sex && SEX_OTHER[r.sex].test(x.name)) s -= 150;
     if (r.budget) {
       const inB = x.price >= r.budget.lo && x.price < r.budget.hi;
       // 預算內一律優先；超出的照差距扣分，只在預算內不夠三件時補上
@@ -643,7 +659,7 @@ function shareSpec(r) {
     return { url, title: 'Tomatopick 送禮小幫手', file: `tomatopick-${nick || '我'}的送禮小幫手.png`,
       text: `${who}用番茄挑好禮物了🎁！你還在煩惱送什麼嗎？來挑挑看 👉 ${url}`,
       img: { brand: 'Tomatopick 送禮小幫手', kick: nick ? `「${nick}」的禮物` : '我的禮物', icons: ['🎁'], title: '搞定了！',
-        desc: '回答 5 題，番茄幫我挑好禮物了。你還在煩惱送什麼嗎？', cta: '還在煩惱送什麼？來挑挑看', foot: '打開網址，20 秒挑好禮物' } };
+        desc: '回答 6 題，番茄幫我挑好禮物了。你還在煩惱送什麼嗎？', cta: '還在煩惱送什麼？來挑挑看', foot: '打開網址，20 秒挑好禮物' } };
   }
   if (r.persona) {
     const p = r.persona, url = `${location.origin}/shop/?play=quiz`;
